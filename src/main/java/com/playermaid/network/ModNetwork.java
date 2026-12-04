@@ -1,0 +1,116 @@
+package com.playermaid.network;
+
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+
+public final class ModNetwork {
+
+    private ModNetwork() {
+    }
+
+    public static void register(RegisterPayloadHandlersEvent event) {
+        PayloadRegistrar registrar = event.registrar("1");
+
+        registrar.playToClient(
+                SyncMaidRelationPayload.TYPE,
+                SyncMaidRelationPayload.STREAM_CODEC,
+                SyncMaidRelationPayload::handleClient
+        );
+
+        registrar.playToClient(
+                OpenContractRequestPayload.TYPE,
+                OpenContractRequestPayload.STREAM_CODEC,
+                OpenContractRequestPayload::handleClient
+        );
+
+        registrar.playToServer(
+                ContractResponsePayload.TYPE,
+                ContractResponsePayload.STREAM_CODEC,
+                ContractResponsePayload::handleServer
+        );
+
+        registrar.playToClient(
+                OpenMaidRosterPayload.TYPE,
+                OpenMaidRosterPayload.STREAM_CODEC,
+                OpenMaidRosterPayload::handleClient
+        );
+
+        registrar.playToServer(
+                UpdateMaidRangePayload.TYPE,
+                UpdateMaidRangePayload.STREAM_CODEC,
+                UpdateMaidRangePayload::handleServer
+        );
+
+        registrar.playToServer(
+                SwitchMaidTabPayload.TYPE,
+                SwitchMaidTabPayload.STREAM_CODEC,
+                SwitchMaidTabPayload::handleServer
+        );
+
+        registrar.playToServer(
+                OpenSelfBaublePayload.TYPE,
+                OpenSelfBaublePayload.STREAM_CODEC,
+                OpenSelfBaublePayload::handleServer
+        );
+
+        registrar.playToServer(
+                MasterReleaseMaidPayload.TYPE,
+                MasterReleaseMaidPayload.STREAM_CODEC,
+                MasterReleaseMaidPayload::handleServer
+        );
+
+        registrar.playToClient(
+                OpenBoardGameInvitePayload.TYPE,
+                OpenBoardGameInvitePayload.STREAM_CODEC,
+                OpenBoardGameInvitePayload::handleClient
+        );
+
+        registrar.playToServer(
+                BoardGameInviteResponsePayload.TYPE,
+                BoardGameInviteResponsePayload.STREAM_CODEC,
+                BoardGameInviteResponsePayload::handleServer
+        );
+
+        registrar.playToClient(
+                SyncBoardGamePayload.TYPE,
+                SyncBoardGamePayload.STREAM_CODEC,
+                SyncBoardGamePayload::handleClient
+        );
+
+        registrar.playToServer(
+                BoardGameMovePayload.TYPE,
+                BoardGameMovePayload.STREAM_CODEC,
+                BoardGameMovePayload::handleServer
+        );
+
+        registrar.playToServer(
+                BoardGameActionPayload.TYPE,
+                BoardGameActionPayload.STREAM_CODEC,
+                BoardGameActionPayload::handleServer
+        );
+
+        registrar.playToServer(
+                SetMaidTaskPayload.TYPE,
+                SetMaidTaskPayload.STREAM_CODEC,
+                SetMaidTaskPayload::handleServer
+        );
+
+        registrar.playToClient(
+                SyncMaidSpellStatePayload.TYPE,
+                SyncMaidSpellStatePayload.STREAM_CODEC,
+                SyncMaidSpellStatePayload::handleClient
+        );
+
+        registrar.playToServer(
+                OpenRemoteMaidInventoryPayload.TYPE,
+                OpenRemoteMaidInventoryPayload.STREAM_CODEC,
+                OpenRemoteMaidInventoryPayload::handleServer
+        );
+
+        registrar.playToClient(
+                SyncMasterStatusPayload.TYPE,
+                SyncMasterStatusPayload.STREAM_CODEC,
+                SyncMasterStatusPayload::handleClient
+        );
+    }
+}

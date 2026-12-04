@@ -1,0 +1,103 @@
+package com.playermaid.client;
+
+import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.playermaid.PlayerMaidMod;
+import com.playermaid.client.gui.PlayerMaidBaubleScreen;
+import com.playermaid.client.gui.PlayerMaidScreen;
+import com.playermaid.client.hud.PlayerMaidHudOverlay;
+import com.playermaid.compat.maidspell.MaidSpellCompat;
+import com.playermaid.menu.ModMenus;
+import com.playermaid.network.ClientPacketHandlers;
+import com.playermaid.network.OpenSelfBaublePayload;
+import com.playermaid.relation.MaidRelationManager;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import org.lwjgl.glfw.GLFW;
+
+@Mod(value = PlayerMaidMod.MODID, dist = Dist.CLIENT)
+public class PlayerMaidClient {
+
+    public static final KeyMapping OPEN_SELF_BAUBLE_KEY = new KeyMapping(
+            "key.companion_contract.open_self_bauble",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_C,
+            "key.categories.companion_contract"
+    );
+
+    public PlayerMaidClient(IEventBus modEventBus) {
+        MaidRelationManager.setClientRelationLookup(ClientPacketHandlers::getCachedRelation);
+        modEventBus.addListener(PlayerMaidClient::registerScreens);
+        modEventBus.addListener(PlayerMaidClient::registerKeyMappings);
+        modEventBus.addListener(PlayerMaidClient::registerGuiLayers);
+        NeoForge.EVENT_BUS.register(new ClientEvents());
+        MaidSpellCompat.registerClientEvents(modEventBus);
+    }
+
+    private static void registerScreens(RegisterMenuScreensEvent event) {
+        event.register(ModMenus.PLAYER_MAID_MENU.get(), PlayerMaidScreen::new);
+        event.register(ModMenus.PLAYER_MAID_BAUBLE_MENU.get(), PlayerMaidBaubleScreen::new);
+    }
+
+    private static void registerKeyMappings(RegisterKeyMappingsEvent event) {
+        event.register(OPEN_SELF_BAUBLE_KEY);
+    }
+
+    private static void registerGuiLayers(RegisterGuiLayersEvent event) {
+        event.registerAbove(
+                VanillaGuiLayers.HOTBAR,
+                ResourceLocation.fromNamespaceAndPath(PlayerMaidMod.MODID, "maid_status_hud"),
+                new PlayerMaidHudOverlay()
+        );
+    }
+
+    private static final class ClientEvents {
+
+        @SubscribeEvent
+        public void onClientTick(ClientTickEvent.Post event) {
+            Minecraft mc = Minecraft.getInstance();
+            while (OPEN_SELF_BAUBLE_KEY.consumeClick()) {
+                if (mc.player != null && mc.screen == null) {
+                    PacketDistributor.sendToServer(OpenSelfBaublePayload.INSTANCE);
+                }
+            }
+        }
+
+        @SubscribeEvent
+        public void onItemTooltip(ItemTooltipEvent event) {
+            if (event.getItemStack().is(InitItems.WIRELESS_IO.get())) {
+                event.getToolTip().add(Component.translatable("tooltip.companion_contract.wireless_io.player_maid")
+                        .withStyle(ChatFormatting.YELLOW));
+            }
+        }
+
+        @SubscribeEvent
+        public void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+            ClientPacketHandlers.clearMasterStatus();
+            ClientPacketHandlers.clearRelationCache();
+            MaidSpellClientCache.clear();
+        }
+
+        @SubscribeEvent
+        public void onClientLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+            ClientPacketHandlers.clearMasterStatus();
+            ClientPacketHandlers.clearRelationCache();
+        }
+    }
+}
