@@ -11,6 +11,7 @@ import com.playermaid.attachment.ModAttachments;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
 import com.playermaid.compat.tacz.TaCZCompat;
 import com.playermaid.data.PlayerMaidSavedData;
+import com.playermaid.event.PlayerMaidEvents;
 import com.playermaid.item.MaidRosterItem;
 import com.playermaid.item.ModItems;
 import com.playermaid.menu.AbstractPlayerMaidMenu;
@@ -438,6 +439,7 @@ public final class MaidRelationManager {
         TaCZCompat.stopAiming(maid);
         maid.setData(ModAttachments.MAID_RELATION, MaidRelationData.EMPTY);
         LAST_TELEPORT_TICK.remove(maid.getUUID());
+        PlayerMaidEvents.clearRecentDeaths(maid.getUUID());
         MaidSpellCompat.onRelationCleared(maid);
 
         MinecraftServer server = maid.getServer();

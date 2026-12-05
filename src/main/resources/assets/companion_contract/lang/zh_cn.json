@@ -224,5 +224,10 @@
   "hud.companion_contract.range_none": "范围: 无限制",
   "hud.companion_contract.range_follow": "范围: 跟随(%s格)",
   "hud.companion_contract.range_fixed": "范围: 定点(%s, %s, %s) %s格",
-  "hud.companion_contract.range_fixed_other_dim": "范围: 定点(%s, %s, %s) %s格 [异维度]"
+  "hud.companion_contract.range_fixed_other_dim": "范围: 定点(%s, %s, %s) %s格 [异维度]",
+  "hud.companion_contract.recent_deaths": "近2分钟死亡: %s次",
+  "hud.companion_contract.revive_chance": "复活概率: %s",
+  "hud.companion_contract.revive_unequipped": "复活概率: 未佩戴",
+  "hud.companion_contract.revive_invuln": "[无敌 %ss]",
+  "hud.companion_contract.revive_recover": "(恢复 %ss)"
 }

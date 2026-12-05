@@ -224,5 +224,10 @@
   "hud.companion_contract.range_none": "Range: Unlimited",
   "hud.companion_contract.range_follow": "Range: Follow(%sm)",
   "hud.companion_contract.range_fixed": "Range: Fixed(%s, %s, %s) %sm",
-  "hud.companion_contract.range_fixed_other_dim": "Range: Fixed(%s, %s, %s) %sm [Other Dim]"
+  "hud.companion_contract.range_fixed_other_dim": "Range: Fixed(%s, %s, %s) %sm [Other Dim]",
+  "hud.companion_contract.recent_deaths": "Deaths (2m): %s",
+  "hud.companion_contract.revive_chance": "Revive: %s",
+  "hud.companion_contract.revive_unequipped": "Revive: Not Equipped",
+  "hud.companion_contract.revive_invuln": "[Invuln %ss]",
+  "hud.companion_contract.revive_recover": "(Recover %ss)"
 }

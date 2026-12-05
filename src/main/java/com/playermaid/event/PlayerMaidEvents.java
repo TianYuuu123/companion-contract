@@ -5,6 +5,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityBroom;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.playermaid.attachment.MaidRelationData;
 import com.playermaid.bauble.PlayerMaidBaubleHandler;
+import com.playermaid.compat.maidspell.MaidSpellCompat;
 import com.playermaid.game.BoardGameSessionManager;
 import com.playermaid.item.ModItems;
 import com.playermaid.item.TlmToolCompat;
@@ -31,7 +32,9 @@ import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.CanContinueSleepingEvent;
 import net.neoforged.neoforge.event.entity.player.CanPlayerSleepEvent;
@@ -41,13 +44,20 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Game-bus event listeners for player-maid interactions, gohei/bell/trumpet compat,
- * maid bed replacement, board games, wireless IO container blocking, and relation sync.
+ * maid bed replacement, board games, wireless IO container blocking, recent death tracking, and relation sync.
  */
 public final class PlayerMaidEvents {
+
+    private static final long RECENT_DEATH_WINDOW_TICKS = 2400L; // 2 minutes (overworld clock)
+    private static final Map<UUID, Deque<Long>> RECENT_DEATHS = new ConcurrentHashMap<>();
 
     @SubscribeEvent
     public void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
@@ -354,31 +364,103 @@ public final class PlayerMaidEvents {
         }
     }
 
-    private static void syncMasterStatusToMaids(MinecraftServer server) {
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            MaidRelationData relation = MaidRelationManager.getRelation(player);
-            if (!relation.hasMaster()) {
-                continue;
-            }
-            UUID masterUuid = relation.masterUuid().orElse(null);
-            ServerPlayer master = masterUuid != null ? server.getPlayerList().getPlayer(masterUuid) : null;
-            if (master != null) {
-                boolean sameDim = master.level() == player.level();
-                double mx = sameDim ? master.getX() : 0.0D;
-                double my = sameDim ? master.getY() : 0.0D;
-                double mz = sameDim ? master.getZ() : 0.0D;
-                ResourceLocation masterDim = master.level().dimension().location();
-                PacketDistributor.sendToPlayer(
-                        player,
-                        new SyncMasterStatusPayload(true, sameDim, mx, my, mz, masterDim)
-                );
-            } else {
-                PacketDistributor.sendToPlayer(
-                        player,
-                        new SyncMasterStatusPayload(false, false, 0.0D, 0.0D, 0.0D, Level.OVERWORLD.location())
-                );
+    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+    public void onLivingDeathRecord(LivingDeathEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer maid)) {
+            return;
+        }
+        if (maid.isRemoved() || maid.isSpectator() || !MaidRelationManager.getRelation(maid).hasMaster()) {
+            return;
+        }
+        recordRecentDeath(maid);
+        syncMasterStatusForMaid(maid);
+    }
+
+    private static void recordRecentDeath(ServerPlayer maid) {
+        long owNow = maid.server.overworld().getGameTime();
+        Deque<Long> deque = RECENT_DEATHS.computeIfAbsent(maid.getUUID(), k -> new ArrayDeque<>());
+        synchronized (deque) {
+            pruneRecentDeaths(deque, owNow);
+            Long last = deque.peekLast();
+            if (last == null || last.longValue() != owNow) {
+                deque.addLast(owNow);
             }
         }
+    }
+
+    public static int getRecentDeathCount(ServerPlayer maid) {
+        Deque<Long> deque = RECENT_DEATHS.get(maid.getUUID());
+        if (deque == null) {
+            return 0;
+        }
+        long owNow = maid.server.overworld().getGameTime();
+        synchronized (deque) {
+            pruneRecentDeaths(deque, owNow);
+            return deque.size();
+        }
+    }
+
+    public static void clearRecentDeaths(UUID playerUuid) {
+        RECENT_DEATHS.remove(playerUuid);
+    }
+
+    private static void pruneRecentDeaths(Deque<Long> deque, long owNow) {
+        while (!deque.isEmpty() && owNow - deque.peekFirst() >= RECENT_DEATH_WINDOW_TICKS) {
+            deque.pollFirst();
+        }
+    }
+
+    private static void syncMasterStatusToMaids(MinecraftServer server) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (MaidRelationManager.getRelation(player).hasMaster()) {
+                syncMasterStatusForMaid(player);
+            }
+        }
+    }
+
+    /**
+     * Pushes a fresh HUD telemetry packet (master position, recent 2-minute death count,
+     * and Dream Cat Crystal revive state) to a single contracted player maid.
+     */
+    public static void syncMasterStatusForMaid(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return;
+        }
+        MaidRelationData relation = MaidRelationManager.getRelation(player);
+        if (!relation.hasMaster()) {
+            return;
+        }
+
+        UUID masterUuid = relation.masterUuid().orElse(null);
+        ServerPlayer master = masterUuid != null ? server.getPlayerList().getPlayer(masterUuid) : null;
+
+        boolean online = master != null;
+        boolean sameDim = online && master.level() == player.level();
+        double mx = sameDim ? master.getX() : 0.0D;
+        double my = sameDim ? master.getY() : 0.0D;
+        double mz = sameDim ? master.getZ() : 0.0D;
+        ResourceLocation masterDim = online ? master.level().dimension().location() : Level.OVERWORLD.location();
+
+        int recentDeathCount = getRecentDeathCount(player);
+        MaidSpellCompat.DreamCatHudStatus dreamStatus = MaidSpellCompat.getDreamCatHudStatus(player);
+
+        PacketDistributor.sendToPlayer(
+                player,
+                new SyncMasterStatusPayload(
+                        online,
+                        sameDim,
+                        mx,
+                        my,
+                        mz,
+                        masterDim,
+                        recentDeathCount,
+                        dreamStatus.equipped(),
+                        dreamStatus.chancePercent(),
+                        dreamStatus.invulnSeconds(),
+                        dreamStatus.recoverSeconds()
+                )
+        );
     }
 
     @SubscribeEvent
@@ -422,5 +504,6 @@ public final class PlayerMaidEvents {
         MaidRelationManager.clearAllRuntimeState();
         BoardGameSessionManager.clearAll();
         PlayerMaidTaskExecutor.clearAll();
+        RECENT_DEATHS.clear();
     }
 }

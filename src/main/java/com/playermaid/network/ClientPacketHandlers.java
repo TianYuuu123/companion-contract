@@ -32,7 +32,12 @@ public final class ClientPacketHandlers {
             double masterX,
             double masterY,
             double masterZ,
-            ResourceLocation masterDimension
+            ResourceLocation masterDimension,
+            int recentDeathCount,
+            boolean hasDreamCatCrystal,
+            int reviveChancePercent,
+            int reviveInvulnSeconds,
+            int reviveRecoverSeconds
     ) {
     }
 
@@ -139,7 +144,12 @@ public final class ClientPacketHandlers {
                 payload.masterX(),
                 payload.masterY(),
                 payload.masterZ(),
-                payload.masterDimension()
+                payload.masterDimension(),
+                payload.recentDeathCount(),
+                payload.hasDreamCatCrystal(),
+                payload.reviveChancePercent(),
+                payload.reviveInvulnSeconds(),
+                payload.reviveRecoverSeconds()
         );
     }
 }

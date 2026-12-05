@@ -156,10 +156,13 @@ public final class PlayerMaidBaubleHandler {
 
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
+        if (event.isCanceled()) {
+            return;
+        }
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        if (!MaidRelationManager.getRelation(player).hasMaster()) {
+        if (player.isRemoved() || player.isSpectator() || !MaidRelationManager.getRelation(player).hasMaster()) {
             return;
         }
         if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
@@ -183,6 +186,7 @@ public final class PlayerMaidBaubleHandler {
             if (stack.is(Items.TOTEM_OF_UNDYING)) {
                 event.setCanceled(true);
                 player.setHealth(1.0F);
+                player.deathTime = 0;
                 player.removeAllEffects();
                 player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 900, 1));
                 player.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 100, 1));
@@ -201,6 +205,7 @@ public final class PlayerMaidBaubleHandler {
             if (stack.is(InitItems.ULTRAMARINE_ORB_ELIXIR.get())) {
                 event.setCanceled(true);
                 player.setHealth(player.getMaxHealth());
+                player.deathTime = 0;
                 player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 100, 0));
                 player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 100, 0));
                 serverLevel.playSound(

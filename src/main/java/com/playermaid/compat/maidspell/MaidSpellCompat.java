@@ -17,6 +17,15 @@ public final class MaidSpellCompat {
 
     public static final String MOD_ID = "touhou_little_maid_spell";
 
+    public record DreamCatHudStatus(
+            boolean equipped,
+            int chancePercent,
+            int invulnSeconds,
+            int recoverSeconds
+    ) {
+        public static final DreamCatHudStatus UNEQUIPPED = new DreamCatHudStatus(false, -1, 0, 0);
+    }
+
     private MaidSpellCompat() {
     }
 
@@ -48,6 +57,10 @@ public final class MaidSpellCompat {
 
     public static boolean hasEnderPocket(Player maid) {
         return isLoaded() && MaidSpellBaubleCompat.hasEnderPocket(maid);
+    }
+
+    public static DreamCatHudStatus getDreamCatHudStatus(ServerPlayer maid) {
+        return isLoaded() ? MaidSpellBaubleCompat.getDreamCatHudStatus(maid) : DreamCatHudStatus.UNEQUIPPED;
     }
 
     public static void syncStateForPlayer(ServerPlayer player) {

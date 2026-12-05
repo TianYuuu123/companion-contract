@@ -10,7 +10,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * Lightweight S2C payload periodically synchronizing a contracted player maid's master
- * online status, dimension, and live coordinates for the bottom HUD overlay.
+ * online status, dimension, coordinates, recent 2-minute death count, and Dream Cat Crystal
+ * revival status for the bottom HUD overlay.
  */
 public record SyncMasterStatusPayload(
         boolean online,
@@ -18,26 +19,44 @@ public record SyncMasterStatusPayload(
         double masterX,
         double masterY,
         double masterZ,
-        ResourceLocation masterDimension
+        ResourceLocation masterDimension,
+        int recentDeathCount,
+        boolean hasDreamCatCrystal,
+        int reviveChancePercent,
+        int reviveInvulnSeconds,
+        int reviveRecoverSeconds
 ) implements CustomPacketPayload {
 
     public static final Type<SyncMasterStatusPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(PlayerMaidMod.MODID, "sync_master_status"));
 
-    public static final StreamCodec<ByteBuf, SyncMasterStatusPayload> STREAM_CODEC = StreamCodec.composite(
-            ByteBufCodecs.BOOL,
-            SyncMasterStatusPayload::online,
-            ByteBufCodecs.BOOL,
-            SyncMasterStatusPayload::sameDimension,
-            ByteBufCodecs.DOUBLE,
-            SyncMasterStatusPayload::masterX,
-            ByteBufCodecs.DOUBLE,
-            SyncMasterStatusPayload::masterY,
-            ByteBufCodecs.DOUBLE,
-            SyncMasterStatusPayload::masterZ,
-            ResourceLocation.STREAM_CODEC,
-            SyncMasterStatusPayload::masterDimension,
-            SyncMasterStatusPayload::new
+    public static final StreamCodec<ByteBuf, SyncMasterStatusPayload> STREAM_CODEC = StreamCodec.of(
+            (buf, payload) -> {
+                ByteBufCodecs.BOOL.encode(buf, payload.online());
+                ByteBufCodecs.BOOL.encode(buf, payload.sameDimension());
+                ByteBufCodecs.DOUBLE.encode(buf, payload.masterX());
+                ByteBufCodecs.DOUBLE.encode(buf, payload.masterY());
+                ByteBufCodecs.DOUBLE.encode(buf, payload.masterZ());
+                ResourceLocation.STREAM_CODEC.encode(buf, payload.masterDimension());
+                ByteBufCodecs.VAR_INT.encode(buf, payload.recentDeathCount());
+                ByteBufCodecs.BOOL.encode(buf, payload.hasDreamCatCrystal());
+                ByteBufCodecs.VAR_INT.encode(buf, payload.reviveChancePercent());
+                ByteBufCodecs.VAR_INT.encode(buf, payload.reviveInvulnSeconds());
+                ByteBufCodecs.VAR_INT.encode(buf, payload.reviveRecoverSeconds());
+            },
+            buf -> new SyncMasterStatusPayload(
+                    ByteBufCodecs.BOOL.decode(buf),
+                    ByteBufCodecs.BOOL.decode(buf),
+                    ByteBufCodecs.DOUBLE.decode(buf),
+                    ByteBufCodecs.DOUBLE.decode(buf),
+                    ByteBufCodecs.DOUBLE.decode(buf),
+                    ResourceLocation.STREAM_CODEC.decode(buf),
+                    ByteBufCodecs.VAR_INT.decode(buf),
+                    ByteBufCodecs.BOOL.decode(buf),
+                    ByteBufCodecs.VAR_INT.decode(buf),
+                    ByteBufCodecs.VAR_INT.decode(buf),
+                    ByteBufCodecs.VAR_INT.decode(buf)
+            )
     );
 
     @Override

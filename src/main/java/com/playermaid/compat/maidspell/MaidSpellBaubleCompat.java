@@ -8,6 +8,7 @@ import com.playermaid.PlayerMaidMod;
 import com.playermaid.attachment.MaidBaubleData;
 import com.playermaid.attachment.MaidRelationData;
 import com.playermaid.attachment.ModAttachments;
+import com.playermaid.event.PlayerMaidEvents;
 import com.playermaid.network.SyncMaidSpellStatePayload;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTaskExecutor;
@@ -17,6 +18,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -45,6 +47,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
@@ -68,6 +71,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -75,7 +79,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Adapts all 18 (14 core + 4 special) Touhou Little Maid: Spell baubles for contracted player maids.
  * Loaded ONLY when {@link MaidSpellCompat#isLoaded()} is {@code true}.
  */
-final class MaidSpellBaubleCompat {
+public final class MaidSpellBaubleCompat {
 
     private static final ResourceLocation ROCK_CRYSTAL_MOD_ID =
             ResourceLocation.fromNamespaceAndPath(PlayerMaidMod.MODID, "maidspell_rock_crystal_kb");
@@ -173,6 +177,109 @@ final class MaidSpellBaubleCompat {
                 && maid.isAlive()
                 && MaidRelationManager.isSuperiorMaster(viewer, maid)
                 && hasBauble(maid, MaidSpellItems.ENDER_POCKET.get());
+    }
+
+    /**
+     * Computes live Dream Cat Crystal HUD telemetry (equipped state, current revive chance %,
+     * remaining post-revive invulnerability seconds, and seconds until oldest decay entry expires).
+     */
+    static MaidSpellCompat.DreamCatHudStatus getDreamCatHudStatus(ServerPlayer maid) {
+        if (!isContractedMaidIgnoringHealth(maid) || !hasBauble(maid, MaidSpellItems.DREAM_CAT_CRYSTAL.get())) {
+            return MaidSpellCompat.DreamCatHudStatus.UNEQUIPPED;
+        }
+        long owNow = overworldGameTime(maid);
+        Deque<Long> history = DREAM_CAT_REVIVES.get(maid.getUUID());
+        int recentCount = 0;
+        int recoverSeconds = 0;
+        if (history != null) {
+            synchronized (history) {
+                pruneReviveHistory(history, owNow);
+                recentCount = history.size();
+                if (!history.isEmpty() && recentCount > 0) {
+                    long oldest = history.peekFirst();
+                    long remainingTicks = Math.max(0L, DREAM_CAT_REVIVE_WINDOW_TICKS - (owNow - oldest));
+                    recoverSeconds = (int) Math.ceil(remainingTicks / 20.0D);
+                }
+            }
+        }
+        int chancePercent = Math.max(0, 100 - recentCount * 10);
+        if (chancePercent >= 100) {
+            recoverSeconds = 0;
+        }
+        int invulnSeconds = 0;
+        Long invulnUntil = DREAM_CAT_INVULN_UNTIL.get(maid.getUUID());
+        if (invulnUntil != null) {
+            if (owNow < invulnUntil) {
+                invulnSeconds = (int) Math.ceil((invulnUntil - owNow) / 20.0D);
+            } else {
+                DREAM_CAT_INVULN_UNTIL.remove(maid.getUUID(), invulnUntil);
+            }
+        }
+        return new MaidSpellCompat.DreamCatHudStatus(true, chancePercent, invulnSeconds, recoverSeconds);
+    }
+
+    private static long overworldGameTime(ServerPlayer player) {
+        return player.server.overworld().getGameTime();
+    }
+
+    private static void pruneReviveHistory(Deque<Long> history, long owNow) {
+        while (!history.isEmpty() && owNow - history.peekFirst() >= DREAM_CAT_REVIVE_WINDOW_TICKS) {
+            history.pollFirst();
+        }
+    }
+
+    private static boolean isVoidDamage(DamageSource source) {
+        return source.is(DamageTypes.FELL_OUT_OF_WORLD)
+                || (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+                && (source.getMsgId().contains("outOfWorld") || source.getMsgId().contains("void")));
+    }
+
+    private static void rescueFromVoid(ServerPlayer maid) {
+        maid.stopRiding();
+        ServerPlayer master = getOnlineMaster(maid);
+        if (master != null && master.isAlive() && master.level() == maid.level()
+                && master.getY() >= master.serverLevel().getMinBuildHeight()) {
+            maid.teleportTo(
+                    master.serverLevel(),
+                    master.getX(),
+                    master.getY(),
+                    master.getZ(),
+                    Set.of(),
+                    maid.getYRot(),
+                    maid.getXRot()
+            );
+        } else {
+            BlockPos respawnPos = maid.getRespawnPosition();
+            ServerLevel respawnLevel = maid.server.getLevel(maid.getRespawnDimension());
+            if (respawnPos != null && respawnLevel != null) {
+                maid.teleportTo(
+                        respawnLevel,
+                        respawnPos.getX() + 0.5D,
+                        respawnPos.getY() + 1.0D,
+                        respawnPos.getZ() + 0.5D,
+                        Set.of(),
+                        maid.getYRot(),
+                        maid.getXRot()
+                );
+            } else {
+                ServerLevel targetLevel = maid.serverLevel();
+                BlockPos spawn = targetLevel.getSharedSpawnPos();
+                int surfaceY = targetLevel.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, spawn.getX(), spawn.getZ());
+                int safeY = Math.max(targetLevel.getMinBuildHeight() + 64, surfaceY);
+                maid.teleportTo(
+                        targetLevel,
+                        spawn.getX() + 0.5D,
+                        safeY + 1.0D,
+                        spawn.getZ() + 0.5D,
+                        Set.of(),
+                        maid.getYRot(),
+                        maid.getXRot()
+                );
+            }
+        }
+        maid.setDeltaMovement(Vec3.ZERO);
+        maid.hurtMarked = true;
+        maid.resetFallDistance();
     }
 
     /**
@@ -467,6 +574,17 @@ final class MaidSpellBaubleCompat {
                 && MaidRelationManager.getRelation(player).hasMaster();
     }
 
+    /**
+     * Used inside {@link LivingDeathEvent}, where the player's health is already {@code <= 0}
+     * and {@link Player#isAlive()} therefore always returns {@code false}.
+     */
+    private static boolean isContractedMaidIgnoringHealth(Player player) {
+        return player != null
+                && !player.isRemoved()
+                && !player.isSpectator()
+                && MaidRelationManager.getRelation(player).hasMaster();
+    }
+
     @Nullable
     private static UUID getMasterUuid(Player maid) {
         return MaidRelationManager.getRelation(maid).masterUuid().orElse(null);
@@ -642,18 +760,19 @@ final class MaidSpellBaubleCompat {
                 return;
             }
 
-            // Bauble #17: Dream Cat Crystal post-revive 15s invulnerability window
+            // Bauble #17: Dream Cat Crystal post-revive 15s invulnerability window (blocks ALL damage, incl. void & /kill)
+            long owNow = overworldGameTime(victim);
             Long invulnUntil = DREAM_CAT_INVULN_UNTIL.get(victim.getUUID());
-            if (invulnUntil != null && now < invulnUntil && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-                event.setCanceled(true);
-                return;
+            if (invulnUntil != null) {
+                if (owNow < invulnUntil) {
+                    event.setCanceled(true);
+                    return;
+                }
+                DREAM_CAT_INVULN_UNTIL.remove(victim.getUUID(), invulnUntil);
             }
 
             // Bauble #12: Staranchor Pearl (void damage cancel + durability + 3-block 6s stun)
-            boolean isVoidDamage = source.is(DamageTypes.FELL_OUT_OF_WORLD)
-                    || (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
-                    && (source.getMsgId().contains("outOfWorld") || source.getMsgId().contains("void")));
-            if (isVoidDamage) {
+            if (isVoidDamage(source)) {
                 MaidBaubleData baubles = victim.getData(ModAttachments.MAID_BAUBLES);
                 int slot = findBaubleSlot(baubles, MaidSpellItems.STARANCHOR_PEARL.get());
                 if (slot >= 0) {
@@ -790,14 +909,16 @@ final class MaidSpellBaubleCompat {
                     }
                 }
 
-                // Bauble #17: Dream Cat Crystal (damage * 0.7, capped at 40.0)
-                if (hasBauble(victim, MaidSpellItems.DREAM_CAT_CRYSTAL.get())) {
+                // Bauble #17: Dream Cat Crystal (damage * 0.7, capped at 40.0; do not cap /kill generic_kill so revival can trigger)
+                if (!source.is(DamageTypes.GENERIC_KILL) && hasBauble(victim, MaidSpellItems.DREAM_CAT_CRYSTAL.get())) {
                     float reduced = Math.min(DREAM_CAT_DAMAGE_CAP, event.getNewDamage() * DREAM_CAT_DAMAGE_MULT);
                     event.setNewDamage(reduced);
                 }
 
-                // Bauble #8: Soul Book (single-hit damage cap <= 20% max HP)
-                if (!IN_BAUBLE_DAMAGE.get() && hasBauble(victim, MaidSpellItems.SOUL_BOOK.get())) {
+                // Bauble #8: Soul Book (single-hit damage cap <= 20% max HP; do not cap /kill generic_kill)
+                if (!IN_BAUBLE_DAMAGE.get()
+                        && !source.is(DamageTypes.GENERIC_KILL)
+                        && hasBauble(victim, MaidSpellItems.SOUL_BOOK.get())) {
                     float cap = victim.getMaxHealth() * SOUL_BOOK_MAX_DAMAGE_RATIO;
                     if (event.getNewDamage() > cap) {
                         event.setNewDamage(cap);
@@ -951,37 +1072,57 @@ final class MaidSpellBaubleCompat {
             }
         }
 
-        @SubscribeEvent
+        @SubscribeEvent(priority = EventPriority.HIGH)
         public void onLivingDeath(LivingDeathEvent event) {
+            if (event.isCanceled()) {
+                return;
+            }
             LivingEntity entity = event.getEntity();
             WOUND_RIME_CAPS.remove(entity.getUUID());
 
-            if (!(entity instanceof ServerPlayer maid) || !isActiveMaid(maid)) {
-                return;
-            }
-            if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            if (!(entity instanceof ServerPlayer maid) || !isContractedMaidIgnoringHealth(maid)) {
                 return;
             }
 
-            // Bauble #17: Dream Cat Crystal probabilistic revival
+            // Bauble #17: Dream Cat Crystal probabilistic revival (matches native MaidSpell: triggers on ALL lethal damage incl. /kill & void)
             ItemStack dreamStack = findBauble(maid, MaidSpellItems.DREAM_CAT_CRYSTAL.get());
             if (dreamStack.isEmpty()) {
                 return;
             }
 
-            long now = maid.serverLevel().getGameTime();
+            long owNow = overworldGameTime(maid);
             Deque<Long> history = DREAM_CAT_REVIVES.computeIfAbsent(maid.getUUID(), k -> new ArrayDeque<>());
-            while (!history.isEmpty() && now - history.peekFirst() > DREAM_CAT_REVIVE_WINDOW_TICKS) {
-                history.pollFirst();
+            int recentCount;
+            double chance;
+            boolean revived;
+            synchronized (history) {
+                pruneReviveHistory(history, owNow);
+                recentCount = history.size();
+                chance = Math.max(0.0D, 1.0D - recentCount * 0.10D);
+                revived = maid.getRandom().nextDouble() < chance;
+                if (revived) {
+                    history.addLast(owNow);
+                }
             }
 
-            double chance = Math.max(0.0D, 1.0D - history.size() * 0.10D);
-            if (maid.getRandom().nextDouble() < chance) {
+            PlayerMaidMod.LOGGER.info(
+                    "[DreamCatCrystal] Revive check for {}: revived={}, recentRevives={}, chance={}%, damageSource={}",
+                    maid.getGameProfile().getName(),
+                    revived,
+                    recentCount,
+                    Math.round(chance * 100.0D),
+                    event.getSource().getMsgId()
+            );
+
+            if (revived) {
                 event.setCanceled(true);
-                history.addLast(now);
                 maid.setHealth(maid.getMaxHealth());
+                maid.deathTime = 0;
+                maid.resetFallDistance();
+                maid.setAirSupply(maid.getMaxAirSupply());
                 maid.clearFire();
-                // Remove harmful effects
+
+                // Remove all harmful potion effects
                 List<Holder<MobEffect>> toRemove = new ArrayList<>();
                 for (MobEffectInstance eff : maid.getActiveEffects()) {
                     if (eff.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
@@ -992,10 +1133,22 @@ final class MaidSpellBaubleCompat {
                     maid.removeEffect(eff);
                 }
 
-                DREAM_CAT_INVULN_UNTIL.put(maid.getUUID(), now + DREAM_CAT_REVIVE_INVULN_TICKS);
+                DREAM_CAT_INVULN_UNTIL.put(maid.getUUID(), owNow + DREAM_CAT_REVIVE_INVULN_TICKS);
                 maid.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, (int) DREAM_CAT_REVIVE_INVULN_TICKS, 4));
 
+                // Void safety rescue: teleport out of the void before returning
+                if (isVoidDamage(event.getSource()) || maid.getY() < maid.serverLevel().getMinBuildHeight()) {
+                    rescueFromVoid(maid);
+                }
+
+                // Strong client health sync + native totem animation overlay + sound & particles
+                maid.connection.send(new ClientboundSetHealthPacket(
+                        maid.getHealth(),
+                        maid.getFoodData().getFoodLevel(),
+                        maid.getFoodData().getSaturationLevel()
+                ));
                 ServerLevel level = maid.serverLevel();
+                level.broadcastEntityEvent(maid, (byte) 35);
                 level.playSound(null, maid.getX(), maid.getY(), maid.getZ(),
                         SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 1.0F, 1.0F);
                 level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING,
@@ -1006,6 +1159,9 @@ final class MaidSpellBaubleCompat {
                         20, 0.6D, 0.8D, 0.6D, 0.12D);
 
                 notifyBaubleBlocked(maid, dreamStack);
+                PlayerMaidEvents.syncMasterStatusForMaid(maid);
+            } else {
+                DREAM_CAT_INVULN_UNTIL.remove(maid.getUUID());
             }
         }
 

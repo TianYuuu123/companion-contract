@@ -20,7 +20,8 @@ import java.text.DecimalFormat;
 
 /**
  * Compact bottom status HUD overlay displayed exclusively for contracted player maids:
- * shows current task, master distance & relative 8-way direction, and active range mode.
+ * - Bottom row: current task, master distance & relative 8-way direction, and active range mode.
+ * - Top row (2px above): deaths in the last 2 minutes and Dream Cat Crystal live revival chance/timers.
  */
 public final class PlayerMaidHudOverlay implements LayeredDraw.Layer {
 
@@ -30,6 +31,7 @@ public final class PlayerMaidHudOverlay implements LayeredDraw.Layer {
     private static final int BORDER_COLOR = 0xAA8B5E83;
     private static final int PADDING_X = 6;
     private static final int BAR_HEIGHT = 13;
+    private static final int ROW_GAP = 2;
 
     private static final String[] DIR_ARROWS = {
             "↑", "↗", "→", "↘", "↓", "↙", "←", "↖"
@@ -58,30 +60,41 @@ public final class PlayerMaidHudOverlay implements LayeredDraw.Layer {
             return;
         }
 
-        Component taskSegment = buildTaskSegment(relation);
-        Component masterSegment = buildMasterSegment(player);
-        Component rangeSegment = buildRangeSegment(player, relation);
         Component separator = Component.literal(" | ").withStyle(ChatFormatting.DARK_PURPLE);
 
-        MutableComponent line = Component.empty()
-                .append(taskSegment)
+        // Row 1 (primary bottom bar): Task | Master | Range
+        MutableComponent primaryLine = Component.empty()
+                .append(buildTaskSegment(relation))
                 .append(separator)
-                .append(masterSegment)
+                .append(buildMasterSegment(player))
                 .append(separator)
-                .append(rangeSegment);
+                .append(buildRangeSegment(player, relation));
+
+        // Row 2 (directly above): Recent 2m Deaths | Revive Chance
+        ClientPacketHandlers.MasterStatusSnapshot status = ClientPacketHandlers.getMasterStatus();
+        MutableComponent secondaryLine = Component.empty()
+                .append(buildRecentDeathsSegment(status))
+                .append(separator)
+                .append(buildReviveSegment(status));
 
         Font font = mc.font;
         int screenW = guiGraphics.guiWidth();
         int screenH = guiGraphics.guiHeight();
-        int textW = font.width(line);
-        int panelW = textW + PADDING_X * 2;
 
         // Place safely above hotbar/hearts/armor/held-item/ActionBar in survival,
         // and cleanly at screenH - 52 in creative mode (no hearts/food/XP rows).
-        int y = player.isCreative() ? (screenH - 52) : (screenH - 83);
+        int primaryY = player.isCreative() ? (screenH - 52) : (screenH - 83);
+        int secondaryY = primaryY - BAR_HEIGHT - ROW_GAP;
+
+        drawCapsule(guiGraphics, font, primaryLine, screenW, primaryY);
+        drawCapsule(guiGraphics, font, secondaryLine, screenW, secondaryY);
+    }
+
+    private static void drawCapsule(GuiGraphics guiGraphics, Font font, Component line, int screenW, int y) {
+        int textW = font.width(line);
+        int panelW = textW + PADDING_X * 2;
         int x = Math.max(4, (screenW - panelW) / 2);
 
-        // Translucent dark-violet capsule with thin sakura-violet border
         guiGraphics.fill(x + 1, y + 1, x + panelW - 1, y + BAR_HEIGHT - 1, BG_COLOR);
         guiGraphics.fill(x, y, x + panelW, y + 1, BORDER_COLOR);
         guiGraphics.fill(x, y + BAR_HEIGHT - 1, x + panelW, y + BAR_HEIGHT, BORDER_COLOR);
@@ -89,6 +102,53 @@ public final class PlayerMaidHudOverlay implements LayeredDraw.Layer {
         guiGraphics.fill(x + panelW - 1, y + 1, x + panelW, y + BAR_HEIGHT - 1, BORDER_COLOR);
 
         guiGraphics.drawString(font, line, x + PADDING_X, y + 3, 0xFFFFFF, true);
+    }
+
+    private static Component buildRecentDeathsSegment(ClientPacketHandlers.MasterStatusSnapshot status) {
+        int deaths = status != null ? Math.max(0, status.recentDeathCount()) : 0;
+        ChatFormatting color;
+        if (deaths == 0) {
+            color = ChatFormatting.GREEN;
+        } else if (deaths <= 3) {
+            color = ChatFormatting.YELLOW;
+        } else {
+            color = ChatFormatting.RED;
+        }
+        Component countStyled = Component.literal(String.valueOf(deaths)).withStyle(color);
+        return Component.translatable("hud.companion_contract.recent_deaths", countStyled)
+                .withStyle(ChatFormatting.WHITE);
+    }
+
+    private static Component buildReviveSegment(ClientPacketHandlers.MasterStatusSnapshot status) {
+        if (status == null || !status.hasDreamCatCrystal()) {
+            return Component.translatable("hud.companion_contract.revive_unequipped")
+                    .withStyle(ChatFormatting.GRAY);
+        }
+        int chance = Mth.clamp(status.reviveChancePercent(), 0, 100);
+        ChatFormatting chanceColor;
+        if (chance >= 70) {
+            chanceColor = ChatFormatting.GREEN;
+        } else if (chance >= 40) {
+            chanceColor = ChatFormatting.YELLOW;
+        } else {
+            chanceColor = ChatFormatting.RED;
+        }
+
+        Component pctStyled = Component.literal(chance + "%").withStyle(chanceColor);
+        MutableComponent result = Component.translatable("hud.companion_contract.revive_chance", pctStyled)
+                .withStyle(ChatFormatting.WHITE);
+
+        if (status.reviveInvulnSeconds() > 0) {
+            result.append(Component.literal(" "))
+                    .append(Component.translatable("hud.companion_contract.revive_invuln", status.reviveInvulnSeconds())
+                            .withStyle(ChatFormatting.GOLD));
+        }
+        if (status.reviveRecoverSeconds() > 0) {
+            result.append(Component.literal(" "))
+                    .append(Component.translatable("hud.companion_contract.revive_recover", status.reviveRecoverSeconds())
+                            .withStyle(ChatFormatting.GRAY));
+        }
+        return result;
     }
 
     private static Component buildTaskSegment(MaidRelationData relation) {
