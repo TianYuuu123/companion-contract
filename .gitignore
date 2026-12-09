@@ -1,7 +1,9 @@
 ### Gradle ###
-.gradle
+.gradle/
+**/.gradle/
 build/
-!gradle/wrapper/gradle-wrapper.jar
+**/build/
+!**/gradle/wrapper/gradle-wrapper.jar
 !**/src/**/build/
 
 ### IntelliJ IDEA ###
@@ -10,8 +12,8 @@ build/
 *.iml
 *.ipr
 out/
+**/out/
 !**/src/**/out/
-
 .run/
 
 ### Eclipse ###
@@ -24,20 +26,25 @@ out/
 .springBeans
 .sts4-cache
 bin/
+**/bin/
 !**/src/**/bin/
 
 ### VS Code ###
 .vscode/
 
-### Mac OS ###
+### OS ###
 .DS_Store
+Thumbs.db
 
 ### Minecraft Modding ###
 run/
+**/run/
 !**/src/**/run/
 **/src/generated/**/.cache/
 repo/
+**/repo/
 !**/src/**/repo/
 
 ### Local dependencies (third-party jars, not redistributed) ###
 libs/
+**/libs/

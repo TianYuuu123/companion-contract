@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.playermaid.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "companion_contract.refmap.json",
+  "mixins": [
+    "ItemEntityAccessor",
+    "BlockMaidBedMixin",
+    "EntityBroomMixin",
+    "FishingHookAccessor"
+  ],
+  "client": [
+    "client.BroomTipsOverlayMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
