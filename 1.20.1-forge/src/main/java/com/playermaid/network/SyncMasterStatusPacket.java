@@ -24,7 +24,8 @@ public record SyncMasterStatusPacket(
         boolean hasDreamCatCrystal,
         int reviveChancePercent,
         int reviveInvulnSeconds,
-        int reviveRecoverSeconds
+        int reviveRecoverSeconds,
+        boolean muted
 ) {
 
     public void encode(FriendlyByteBuf buf) {
@@ -39,6 +40,7 @@ public record SyncMasterStatusPacket(
         buf.writeVarInt(this.reviveChancePercent);
         buf.writeVarInt(this.reviveInvulnSeconds);
         buf.writeVarInt(this.reviveRecoverSeconds);
+        buf.writeBoolean(this.muted);
     }
 
     public static SyncMasterStatusPacket decode(FriendlyByteBuf buf) {
@@ -53,9 +55,11 @@ public record SyncMasterStatusPacket(
         int reviveChancePercent = buf.readVarInt();
         int reviveInvulnSeconds = buf.readVarInt();
         int reviveRecoverSeconds = buf.readVarInt();
+        boolean muted = buf.readBoolean();
         return new SyncMasterStatusPacket(
                 online, sameDimension, masterX, masterY, masterZ, masterDimension,
-                recentDeathCount, hasDreamCatCrystal, reviveChancePercent, reviveInvulnSeconds, reviveRecoverSeconds
+                recentDeathCount, hasDreamCatCrystal, reviveChancePercent, reviveInvulnSeconds, reviveRecoverSeconds,
+                muted
         );
     }
 

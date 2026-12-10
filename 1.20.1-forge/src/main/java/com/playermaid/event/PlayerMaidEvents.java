@@ -12,6 +12,7 @@ import com.playermaid.item.TlmToolCompat;
 import com.playermaid.menu.AbstractPlayerMaidMenu;
 import com.playermaid.menu.PlayerMaidMenu;
 import com.playermaid.network.ModNetwork;
+import com.playermaid.network.SendMaidEmojiPacket;
 import com.playermaid.network.SyncMasterStatusPacket;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.relation.SelfContractRitualManager;
@@ -453,6 +454,7 @@ public final class PlayerMaidEvents {
 
         int recentDeathCount = getRecentDeathCount(player);
         DreamCatHudStatus dreamStatus = dreamCatHudProvider.apply(player);
+        boolean muted = PlayerMaidBaubleHandler.hasMuteBauble(player);
 
         ModNetwork.sendToPlayer(
                 player,
@@ -467,7 +469,8 @@ public final class PlayerMaidEvents {
                         dreamStatus.equipped(),
                         dreamStatus.chancePercent(),
                         dreamStatus.invulnSeconds(),
-                        dreamStatus.recoverSeconds()
+                        dreamStatus.recoverSeconds(),
+                        muted
                 )
         );
     }
@@ -485,6 +488,7 @@ public final class PlayerMaidEvents {
         BoardGameSessionManager.clearForPlayer(event.getEntity().getUUID());
         PlayerMaidTaskExecutor.clearForPlayer(event.getEntity().getUUID());
         SelfContractRitualManager.clearForPlayer(event.getEntity().getUUID());
+        SendMaidEmojiPacket.clearForPlayer(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
@@ -523,6 +527,7 @@ public final class PlayerMaidEvents {
         BoardGameSessionManager.clearAll();
         PlayerMaidTaskExecutor.clearAll();
         SelfContractRitualManager.clearAll();
+        SendMaidEmojiPacket.clearAll();
         RECENT_DEATHS.clear();
     }
 }

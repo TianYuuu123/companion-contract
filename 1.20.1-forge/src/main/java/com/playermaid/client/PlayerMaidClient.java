@@ -3,8 +3,10 @@ package com.playermaid.client;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.playermaid.client.gui.PlayerMaidBaubleScreen;
+import com.playermaid.client.gui.PlayerMaidEmojiScreen;
 import com.playermaid.client.gui.PlayerMaidScreen;
 import com.playermaid.client.hud.PlayerMaidHudOverlay;
+import com.playermaid.client.render.PlayerMaidEmojiRenderer;
 import com.playermaid.client.render.WaterMirrorRenderer;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
 import com.playermaid.menu.ModMenus;
@@ -42,6 +44,13 @@ public final class PlayerMaidClient {
             "key.categories.companion_contract"
     );
 
+    public static final KeyMapping OPEN_EMOJI_KEY = new KeyMapping(
+            "key.companion_contract.open_emoji",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_B,
+            "key.categories.companion_contract"
+    );
+
     private PlayerMaidClient() {
     }
 
@@ -52,6 +61,7 @@ public final class PlayerMaidClient {
         modEventBus.addListener(PlayerMaidClient::registerGuiOverlays);
         MinecraftForge.EVENT_BUS.register(new ClientEvents());
         MinecraftForge.EVENT_BUS.register(new WaterMirrorRenderer());
+        MinecraftForge.EVENT_BUS.register(new PlayerMaidEmojiRenderer());
         MaidSpellCompat.registerClientEvents(modEventBus);
     }
 
@@ -64,6 +74,7 @@ public final class PlayerMaidClient {
 
     private static void registerKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(OPEN_SELF_BAUBLE_KEY);
+        event.register(OPEN_EMOJI_KEY);
     }
 
     private static void registerGuiOverlays(RegisterGuiOverlaysEvent event) {
@@ -87,6 +98,19 @@ public final class PlayerMaidClient {
                     ModNetwork.sendToServer(OpenSelfBaublePacket.INSTANCE);
                 }
             }
+            while (OPEN_EMOJI_KEY.consumeClick()) {
+                if (mc.player != null && mc.screen == null) {
+                    if (MaidRelationManager.getRelation(mc.player).hasMaster()) {
+                        mc.setScreen(new PlayerMaidEmojiScreen());
+                    } else {
+                        mc.player.displayClientMessage(
+                                Component.translatable("message.companion_contract.emoji.only_maid")
+                                        .withStyle(ChatFormatting.YELLOW),
+                                true
+                        );
+                    }
+                }
+            }
         }
 
         @SubscribeEvent
@@ -102,6 +126,7 @@ public final class PlayerMaidClient {
             ClientPacketHandlers.clearMasterStatus();
             ClientPacketHandlers.clearRelationCache();
             WaterMirrorRenderer.clear();
+            PlayerMaidEmojiRenderer.clear();
             MaidSpellClientCache.clear();
         }
 
@@ -110,6 +135,7 @@ public final class PlayerMaidClient {
             ClientPacketHandlers.clearMasterStatus();
             ClientPacketHandlers.clearRelationCache();
             WaterMirrorRenderer.clear();
+            PlayerMaidEmojiRenderer.clear();
             MaidSpellClientCache.clear();
         }
     }

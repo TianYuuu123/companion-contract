@@ -5,7 +5,9 @@ import com.playermaid.bauble.PlayerMaidBaubleHandler;
 import com.playermaid.capability.PlayerMaidCapability;
 import com.playermaid.client.PlayerMaidClient;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
+import com.playermaid.compat.relics.RelicsCompat;
 import com.playermaid.compat.tacz.TaCZCompat;
+import com.playermaid.config.CompanionCommonConfig;
 import com.playermaid.event.PlayerMaidEvents;
 import com.playermaid.item.ModCreativeTabs;
 import com.playermaid.item.ModItems;
@@ -38,6 +40,8 @@ public class PlayerMaidMod {
         modEventBus.addListener(PlayerMaidCapability::onRegisterCapabilities);
         modEventBus.addListener(PlayerMaidMod::onCommonSetup);
 
+        CompanionCommonConfig.loadIfNeeded();
+
         MinecraftForge.EVENT_BUS.register(new PlayerMaidCapability.ForgeEvents());
         MinecraftForge.EVENT_BUS.register(new PlayerMaidEvents());
         MinecraftForge.EVENT_BUS.register(new PlayerMaidBaubleHandler());
@@ -45,6 +49,7 @@ public class PlayerMaidMod {
         // Optional soft-dependency integrations (strictly class-isolated behind ModList checks)
         TaCZCompat.registerEvents();
         MaidSpellCompat.registerEvents();
+        RelicsCompat.registerEvents();
 
         MaidRelationManager.setRemoteBackpackHooks(
                 MaidSpellCompat::hasEnderPocket,

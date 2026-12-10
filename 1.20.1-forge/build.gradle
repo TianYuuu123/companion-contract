@@ -83,6 +83,11 @@ dependencies {
     compileOnly fg.deobf("local:maidspell-mod:1.9.4.2")
     runtimeOnly fg.deobf("local:touhou_little_maid_spell:1.9.4.2")
 
+    // Optional soft dependency: Relics 0.8.0.13 (1.20.1 Forge)
+    compileOnly fg.deobf("local:relics:0.8.0.13")
+    compileOnly fg.deobf("local:curios-forge:5.14.1")
+    compileOnly fg.deobf("local:octolib:0.5.0.2")
+
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
 

@@ -231,15 +231,34 @@ public final class PlayerMaidBaubleHandler {
     @SubscribeEvent
     public void onServerChat(ServerChatEvent event) {
         ServerPlayer player = event.getPlayer();
-        if (!MaidRelationManager.getRelation(player).hasMaster()) {
+        MaidRelationData relation = MaidRelationManager.getRelation(player);
+        if (!relation.hasMaster()) {
             return;
         }
-        MaidBaubleData baubles = PlayerMaidCapability.getBaubles(player);
-        if (hasBauble(baubles, InitItems.MUTE_BAUBLE.get())) {
-            event.setCanceled(true);
-            player.sendSystemMessage(Component.translatable("message.companion_contract.bauble.muted")
-                    .withStyle(ChatFormatting.RED));
+        if (hasMuteBauble(player)) {
+            event.setMessage(Component.translatable("chat.companion_contract.muted_replacement"));
+            player.displayClientMessage(
+                    Component.translatable("message.companion_contract.bauble.muted_emoji_hint")
+                            .withStyle(ChatFormatting.YELLOW),
+                    true
+            );
+            return;
         }
+        String suffix = relation.chatSuffix();
+        if (suffix != null && !suffix.isEmpty()) {
+            Component current = event.getMessage();
+            String plain = current != null ? current.getString() : "";
+            if (!plain.isEmpty() && !plain.endsWith(suffix)) {
+                event.setMessage(current.copy().append(Component.literal(suffix)));
+            }
+        }
+    }
+
+    public static boolean hasMuteBauble(Player player) {
+        if (player == null || !MaidRelationManager.getRelation(player).hasMaster()) {
+            return false;
+        }
+        return hasBauble(PlayerMaidCapability.getBaubles(player), InitItems.MUTE_BAUBLE.get());
     }
 
     @SubscribeEvent

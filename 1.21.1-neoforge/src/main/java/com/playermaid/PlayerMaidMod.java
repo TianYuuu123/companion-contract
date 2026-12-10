@@ -4,7 +4,9 @@ import com.mojang.logging.LogUtils;
 import com.playermaid.attachment.ModAttachments;
 import com.playermaid.bauble.PlayerMaidBaubleHandler;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
+import com.playermaid.compat.relics.RelicsCompat;
 import com.playermaid.compat.tacz.TaCZCompat;
+import com.playermaid.config.CompanionCommonConfig;
 import com.playermaid.event.PlayerMaidEvents;
 import com.playermaid.item.ModCreativeTabs;
 import com.playermaid.item.ModItems;
@@ -12,6 +14,7 @@ import com.playermaid.menu.ModMenus;
 import com.playermaid.network.ModNetwork;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
@@ -23,6 +26,8 @@ public class PlayerMaidMod {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public PlayerMaidMod(IEventBus modEventBus, ModContainer modContainer) {
+        CompanionCommonConfig.loadIfNeeded();
+
         ModAttachments.ATTACHMENTS.register(modEventBus);
         ModItems.ITEMS.register(modEventBus);
         ModCreativeTabs.CREATIVE_MODE_TABS.register(modEventBus);
@@ -34,6 +39,9 @@ public class PlayerMaidMod {
         NeoForge.EVENT_BUS.register(new PlayerMaidBaubleHandler());
         TaCZCompat.registerEvents();
         MaidSpellCompat.registerEvents();
+        if (ModList.get().isLoaded("relics")) {
+            RelicsCompat.init(modEventBus);
+        }
 
         LOGGER.info("Initialized {} addon for Touhou Little Maid", MODID);
     }

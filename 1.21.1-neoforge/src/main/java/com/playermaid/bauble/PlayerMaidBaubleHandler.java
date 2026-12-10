@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.projectile.EntityDanmaku;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.item.ItemWirelessIO;
 import com.playermaid.attachment.MaidBaubleData;
+import com.playermaid.attachment.MaidRelationData;
 import com.playermaid.attachment.ModAttachments;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTaskExecutor;
@@ -230,15 +231,38 @@ public final class PlayerMaidBaubleHandler {
     @SubscribeEvent
     public void onServerChat(ServerChatEvent event) {
         ServerPlayer player = event.getPlayer();
-        if (!MaidRelationManager.getRelation(player).hasMaster()) {
+        MaidRelationData relation = MaidRelationManager.getRelation(player);
+        if (!relation.hasMaster()) {
             return;
         }
         MaidBaubleData baubles = player.getData(ModAttachments.MAID_BAUBLES);
         if (hasBauble(baubles, InitItems.MUTE_BAUBLE.get())) {
-            event.setCanceled(true);
-            player.sendSystemMessage(Component.translatable("message.companion_contract.bauble.muted")
-                    .withStyle(ChatFormatting.RED));
+            event.setMessage(Component.translatable("chat.companion_contract.muted_replacement"));
+            player.displayClientMessage(
+                    Component.translatable("message.companion_contract.bauble.muted_emoji_hint")
+                            .withStyle(ChatFormatting.YELLOW),
+                    true
+            );
+            return;
         }
+
+        String suffix = relation.chatSuffix();
+        if (suffix != null && !suffix.isEmpty()) {
+            String text = event.getMessage().getString();
+            if (!text.isEmpty() && !text.endsWith(suffix)) {
+                event.setMessage(event.getMessage().copy().append(Component.literal(suffix)));
+            }
+        }
+    }
+
+    /**
+     * Returns true if {@code player} is a contracted player maid currently wearing a Mute Bauble.
+     */
+    public static boolean isPlayerMuted(Player player) {
+        if (player == null || !MaidRelationManager.getRelation(player).hasMaster()) {
+            return false;
+        }
+        return hasBauble(player.getData(ModAttachments.MAID_BAUBLES), InitItems.MUTE_BAUBLE.get());
     }
 
     @SubscribeEvent

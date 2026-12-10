@@ -1,6 +1,7 @@
 package com.playermaid.network;
 
 import com.playermaid.capability.MaidRangeMode;
+import com.playermaid.capability.MaidRelationData;
 import com.playermaid.relation.MaidRelationManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -19,7 +20,8 @@ public record UpdateMaidRangePacket(
         MaidRangeMode rangeMode,
         int rangeRadius,
         BlockPos anchorPos,
-        ResourceLocation anchorDimension
+        ResourceLocation anchorDimension,
+        String chatSuffix
 ) {
 
     public void encode(FriendlyByteBuf buf) {
@@ -28,6 +30,7 @@ public record UpdateMaidRangePacket(
         buf.writeVarInt(this.rangeRadius);
         buf.writeBlockPos(this.anchorPos);
         buf.writeResourceLocation(this.anchorDimension);
+        buf.writeUtf(this.chatSuffix == null ? "" : this.chatSuffix, MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
     }
 
     public static UpdateMaidRangePacket decode(FriendlyByteBuf buf) {
@@ -36,7 +39,8 @@ public record UpdateMaidRangePacket(
         int rangeRadius = buf.readVarInt();
         BlockPos anchorPos = buf.readBlockPos();
         ResourceLocation anchorDimension = buf.readResourceLocation();
-        return new UpdateMaidRangePacket(maidUuid, rangeMode, rangeRadius, anchorPos, anchorDimension);
+        String chatSuffix = buf.readUtf(MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
+        return new UpdateMaidRangePacket(maidUuid, rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix);
     }
 
     public void handle(Supplier<NetworkEvent.Context> contextSupplier) {

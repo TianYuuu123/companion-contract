@@ -9,13 +9,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Persistent player capability payload storing a player's maid contract relationship,
- * activity range config, and assigned task.
+ * activity range config, assigned task, and chat suffix.
  */
 public record MaidRelationData(
         Optional<UUID> masterUuid,
@@ -24,7 +25,8 @@ public record MaidRelationData(
         int rangeRadius,
         BlockPos anchorPos,
         ResourceLocation anchorDimension,
-        PlayerMaidTask task
+        PlayerMaidTask task,
+        String chatSuffix
 ) {
 
     public static final int DEFAULT_RANGE_RADIUS = 32;
@@ -32,6 +34,8 @@ public record MaidRelationData(
     public static final int MAX_RANGE_RADIUS = 256;
     public static final BlockPos DEFAULT_ANCHOR_POS = BlockPos.ZERO;
     public static final ResourceLocation DEFAULT_ANCHOR_DIMENSION = Level.OVERWORLD.location();
+    public static final String DEFAULT_CHAT_SUFFIX = "喵";
+    public static final int MAX_CHAT_SUFFIX_LENGTH = 16;
 
     public static final MaidRelationData EMPTY = new MaidRelationData(
             Optional.empty(),
@@ -40,7 +44,8 @@ public record MaidRelationData(
             DEFAULT_RANGE_RADIUS,
             DEFAULT_ANCHOR_POS,
             DEFAULT_ANCHOR_DIMENSION,
-            PlayerMaidTask.IDLE
+            PlayerMaidTask.IDLE,
+            DEFAULT_CHAT_SUFFIX
     );
 
     public MaidRelationData {
@@ -51,6 +56,7 @@ public record MaidRelationData(
         anchorPos = anchorPos == null ? DEFAULT_ANCHOR_POS : anchorPos.immutable();
         anchorDimension = anchorDimension == null ? DEFAULT_ANCHOR_DIMENSION : anchorDimension;
         task = task == null ? PlayerMaidTask.IDLE : task;
+        chatSuffix = sanitizeChatSuffix(chatSuffix);
     }
 
     public static int clampRadius(int radius) {
@@ -58,7 +64,22 @@ public record MaidRelationData(
     }
 
     /**
-     * Creates a new relation with default (unrestricted) activity range and IDLE task.
+     * Sanitizes a player maid's chat suffix: strips CR/LF and truncates to {@link #MAX_CHAT_SUFFIX_LENGTH}.
+     * {@code null} falls back to {@link #DEFAULT_CHAT_SUFFIX}; empty string {@code ""} is preserved (disables suffix).
+     */
+    public static String sanitizeChatSuffix(@Nullable String raw) {
+        if (raw == null) {
+            return DEFAULT_CHAT_SUFFIX;
+        }
+        String cleaned = raw.replace("\r", "").replace("\n", "");
+        if (cleaned.length() > MAX_CHAT_SUFFIX_LENGTH) {
+            cleaned = cleaned.substring(0, MAX_CHAT_SUFFIX_LENGTH);
+        }
+        return cleaned;
+    }
+
+    /**
+     * Creates a new relation with default (unrestricted) activity range, IDLE task, and default chat suffix.
      */
     public static MaidRelationData of(UUID masterUuid, String masterName) {
         return new MaidRelationData(
@@ -68,7 +89,8 @@ public record MaidRelationData(
                 DEFAULT_RANGE_RADIUS,
                 DEFAULT_ANCHOR_POS,
                 DEFAULT_ANCHOR_DIMENSION,
-                PlayerMaidTask.IDLE
+                PlayerMaidTask.IDLE,
+                DEFAULT_CHAT_SUFFIX
         );
     }
 
@@ -80,7 +102,27 @@ public record MaidRelationData(
                 clampRadius(radius),
                 pos,
                 dimension,
-                this.task
+                this.task,
+                this.chatSuffix
+        );
+    }
+
+    public MaidRelationData withRangeAndSuffix(
+            MaidRangeMode mode,
+            int radius,
+            BlockPos pos,
+            ResourceLocation dimension,
+            @Nullable String newChatSuffix
+    ) {
+        return new MaidRelationData(
+                this.masterUuid,
+                this.masterName,
+                mode,
+                clampRadius(radius),
+                pos,
+                dimension,
+                this.task,
+                sanitizeChatSuffix(newChatSuffix)
         );
     }
 
@@ -92,7 +134,21 @@ public record MaidRelationData(
                 this.rangeRadius,
                 this.anchorPos,
                 this.anchorDimension,
-                newTask
+                newTask,
+                this.chatSuffix
+        );
+    }
+
+    public MaidRelationData withChatSuffix(@Nullable String newChatSuffix) {
+        return new MaidRelationData(
+                this.masterUuid,
+                this.masterName,
+                this.rangeMode,
+                this.rangeRadius,
+                this.anchorPos,
+                this.anchorDimension,
+                this.task,
+                sanitizeChatSuffix(newChatSuffix)
         );
     }
 
@@ -127,6 +183,7 @@ public record MaidRelationData(
         tag.putInt("AnchorZ", this.anchorPos.getZ());
         tag.putString("AnchorDim", this.anchorDimension.toString());
         tag.putString("Task", this.task.getSerializedName());
+        tag.putString("ChatSuffix", this.chatSuffix);
         return tag;
     }
 
@@ -152,7 +209,10 @@ public record MaidRelationData(
             anchorDim = DEFAULT_ANCHOR_DIMENSION;
         }
         PlayerMaidTask task = PlayerMaidTask.byName(tag.getString("Task"));
-        return new MaidRelationData(masterUuid, masterName, rangeMode, rangeRadius, anchorPos, anchorDim, task);
+        String chatSuffix = tag.contains("ChatSuffix", Tag.TAG_STRING)
+                ? sanitizeChatSuffix(tag.getString("ChatSuffix"))
+                : DEFAULT_CHAT_SUFFIX;
+        return new MaidRelationData(masterUuid, masterName, rangeMode, rangeRadius, anchorPos, anchorDim, task, chatSuffix);
     }
 
     public void writeToBuf(FriendlyByteBuf buf) {
@@ -164,6 +224,7 @@ public record MaidRelationData(
         buf.writeBlockPos(this.anchorPos);
         buf.writeResourceLocation(this.anchorDimension);
         this.task.writeToBuf(buf);
+        buf.writeUtf(this.chatSuffix, MAX_CHAT_SUFFIX_LENGTH);
     }
 
     public static MaidRelationData readFromBuf(FriendlyByteBuf buf) {
@@ -174,6 +235,7 @@ public record MaidRelationData(
         BlockPos anchorPos = buf.readBlockPos();
         ResourceLocation anchorDim = buf.readResourceLocation();
         PlayerMaidTask task = PlayerMaidTask.readFromBuf(buf);
-        return new MaidRelationData(masterUuid, masterName, rangeMode, rangeRadius, anchorPos, anchorDim, task);
+        String chatSuffix = sanitizeChatSuffix(buf.readUtf(MAX_CHAT_SUFFIX_LENGTH));
+        return new MaidRelationData(masterUuid, masterName, rangeMode, rangeRadius, anchorPos, anchorDim, task, chatSuffix);
     }
 }

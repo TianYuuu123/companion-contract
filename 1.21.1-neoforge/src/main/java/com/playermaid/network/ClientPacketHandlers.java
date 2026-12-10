@@ -3,7 +3,9 @@ package com.playermaid.network;
 import com.playermaid.attachment.MaidRelationData;
 import com.playermaid.attachment.ModAttachments;
 import com.playermaid.client.MaidSpellClientCache;
+import com.playermaid.client.render.PlayerMaidEmojiRenderer;
 import com.playermaid.client.render.WaterMirrorRenderer;
+import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.client.gui.AbstractBoardGameScreen;
 import com.playermaid.client.gui.BoardGameInviteScreen;
 import com.playermaid.client.gui.CChessGameScreen;
@@ -38,7 +40,8 @@ public final class ClientPacketHandlers {
             boolean hasDreamCatCrystal,
             int reviveChancePercent,
             int reviveInvulnSeconds,
-            int reviveRecoverSeconds
+            int reviveRecoverSeconds,
+            boolean muted
     ) {
     }
 
@@ -53,6 +56,15 @@ public final class ClientPacketHandlers {
     @Nullable
     public static MasterStatusSnapshot getMasterStatus() {
         return latestMasterStatus;
+    }
+
+    public static boolean isLocalPlayerMuted() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || !MaidRelationManager.getRelation(mc.player).hasMaster()) {
+            return false;
+        }
+        MasterStatusSnapshot status = latestMasterStatus;
+        return status != null && status.muted();
     }
 
     public static void clearMasterStatus() {
@@ -150,11 +162,16 @@ public final class ClientPacketHandlers {
                 payload.hasDreamCatCrystal(),
                 payload.reviveChancePercent(),
                 payload.reviveInvulnSeconds(),
-                payload.reviveRecoverSeconds()
+                payload.reviveRecoverSeconds(),
+                payload.muted()
         );
     }
 
     public static void handleSyncRitualReflection(SyncRitualReflectionPayload payload) {
         WaterMirrorRenderer.updateRitualState(payload);
+    }
+
+    public static void handleSyncMaidEmoji(SyncMaidEmojiPayload payload) {
+        PlayerMaidEmojiRenderer.showEmoji(payload);
     }
 }

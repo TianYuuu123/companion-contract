@@ -10,6 +10,7 @@ import com.playermaid.client.gui.ContractRequestScreen;
 import com.playermaid.client.gui.GomokuGameScreen;
 import com.playermaid.client.gui.MaidRosterScreen;
 import com.playermaid.client.gui.WChessGameScreen;
+import com.playermaid.client.render.PlayerMaidEmojiRenderer;
 import com.playermaid.client.render.WaterMirrorRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -38,7 +39,8 @@ public final class ClientPacketHandlers {
             boolean hasDreamCatCrystal,
             int reviveChancePercent,
             int reviveInvulnSeconds,
-            int reviveRecoverSeconds
+            int reviveRecoverSeconds,
+            boolean muted
     ) {
     }
 
@@ -53,6 +55,11 @@ public final class ClientPacketHandlers {
     @Nullable
     public static MasterStatusSnapshot getMasterStatus() {
         return latestMasterStatus;
+    }
+
+    public static boolean isLocalPlayerMuted() {
+        MasterStatusSnapshot status = latestMasterStatus;
+        return status != null && status.muted();
     }
 
     public static void clearMasterStatus() {
@@ -141,7 +148,8 @@ public final class ClientPacketHandlers {
                 packet.hasDreamCatCrystal(),
                 packet.reviveChancePercent(),
                 packet.reviveInvulnSeconds(),
-                packet.reviveRecoverSeconds()
+                packet.reviveRecoverSeconds(),
+                packet.muted()
         );
     }
 
@@ -155,6 +163,14 @@ public final class ClientPacketHandlers {
                 packet.haloStyle(),
                 packet.waterWalk(),
                 packet.lavaWalk()
+        );
+    }
+
+    public static void handleSyncMaidEmoji(SyncMaidEmojiPacket packet) {
+        PlayerMaidEmojiRenderer.showEmoji(
+                packet.playerUuid(),
+                packet.emojiTexture(),
+                packet.durationTicks()
         );
     }
 }

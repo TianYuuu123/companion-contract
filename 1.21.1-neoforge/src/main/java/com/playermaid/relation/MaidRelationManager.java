@@ -372,7 +372,8 @@ public final class MaidRelationManager {
                             live.rangeRadius(),
                             live.anchorPos(),
                             live.anchorDimension(),
-                            false
+                            false,
+                            live.chatSuffix()
                     );
                 }
             } else {
@@ -479,7 +480,8 @@ public final class MaidRelationManager {
                     relation.rangeRadius(),
                     relation.anchorPos(),
                     relation.anchorDimension(),
-                    false
+                    false,
+                    relation.chatSuffix()
             );
         }
         syncToClients(maid);
@@ -507,7 +509,8 @@ public final class MaidRelationManager {
                     relation.rangeRadius(),
                     relation.anchorPos(),
                     relation.anchorDimension(),
-                    false
+                    false,
+                    relation.chatSuffix()
             );
         }
         syncToClients(player);
@@ -925,11 +928,12 @@ public final class MaidRelationManager {
         if (relation.hasMaster()) {
             UUID masterUuid = relation.masterUuid().get();
             if (saved != null && saved.pendingRangeUpdate() && saved.masterUuid().equals(masterUuid)) {
-                relation = relation.withRange(
+                relation = relation.withRangeAndChatSuffix(
                         saved.rangeMode(),
                         saved.rangeRadius(),
                         saved.anchorPos(),
-                        saved.anchorDimension()
+                        saved.anchorDimension(),
+                        saved.chatSuffix()
                 );
                 player.setData(ModAttachments.MAID_RELATION, relation);
             }
@@ -941,7 +945,8 @@ public final class MaidRelationManager {
                     relation.rangeRadius(),
                     relation.anchorPos(),
                     relation.anchorDimension(),
-                    false
+                    false,
+                    relation.chatSuffix()
             );
         } else if (saved != null) {
             savedData.removeMaid(player.getUUID());
@@ -963,7 +968,7 @@ public final class MaidRelationManager {
             }
             String masterName = resolvePlayerName(server, savedData, saved.masterUuid(), saved.maidUuid());
             MaidRelationData offlineRel = MaidRelationData.of(saved.masterUuid(), masterName)
-                    .withRange(saved.rangeMode(), saved.rangeRadius(), saved.anchorPos(), saved.anchorDimension());
+                    .withRangeAndChatSuffix(saved.rangeMode(), saved.rangeRadius(), saved.anchorPos(), saved.anchorDimension(), saved.chatSuffix());
             PacketDistributor.sendToPlayer(viewer, new SyncMaidRelationPayload(-1, saved.maidUuid(), offlineRel));
         }
         for (ServerPlayer online : server.getPlayerList().getPlayers()) {
@@ -1037,7 +1042,8 @@ public final class MaidRelationManager {
                         live.rangeMode(),
                         live.rangeRadius(),
                         live.anchorPos(),
-                        live.anchorDimension()
+                        live.anchorDimension(),
+                        live.chatSuffix()
                 ));
             } else {
                 PlayerMaidSavedData.MaidEntry saved = savedData.getMaid(info.maidUuid());
@@ -1058,7 +1064,8 @@ public final class MaidRelationManager {
                             saved.rangeMode(),
                             saved.rangeRadius(),
                             saved.anchorPos(),
-                            saved.anchorDimension()
+                            saved.anchorDimension(),
+                            saved.chatSuffix()
                     ));
                 }
             }
@@ -1094,7 +1101,8 @@ public final class MaidRelationManager {
                             MaidRangeMode.NONE,
                             MaidRelationData.DEFAULT_RANGE_RADIUS,
                             MaidRelationData.DEFAULT_ANCHOR_POS,
-                            MaidRelationData.DEFAULT_ANCHOR_DIMENSION
+                            MaidRelationData.DEFAULT_ANCHOR_DIMENSION,
+                            ""
                     ));
                 }
             }
@@ -1137,7 +1145,8 @@ public final class MaidRelationManager {
                             MaidRangeMode.NONE,
                             MaidRelationData.DEFAULT_RANGE_RADIUS,
                             MaidRelationData.DEFAULT_ANCHOR_POS,
-                            MaidRelationData.DEFAULT_ANCHOR_DIMENSION
+                            MaidRelationData.DEFAULT_ANCHOR_DIMENSION,
+                            ""
                     ));
                 }
             }
@@ -1225,6 +1234,7 @@ public final class MaidRelationManager {
         ResourceLocation anchorDim = payload.anchorDimension() == null
                 ? MaidRelationData.DEFAULT_ANCHOR_DIMENSION
                 : payload.anchorDimension();
+        String chatSuffix = MaidRelationData.sanitizeChatSuffix(payload.chatSuffix() == null ? "" : payload.chatSuffix());
 
         PlayerMaidSavedData savedData = PlayerMaidSavedData.get(server);
         ServerPlayer onlineMaid = server.getPlayerList().getPlayer(maidUuid);
@@ -1237,7 +1247,7 @@ public final class MaidRelationManager {
                 return;
             }
 
-            MaidRelationData updated = current.withRange(mode, radius, anchorPos, anchorDim);
+            MaidRelationData updated = current.withRangeAndChatSuffix(mode, radius, anchorPos, anchorDim, chatSuffix);
             onlineMaid.setData(ModAttachments.MAID_RELATION, updated);
             LAST_TELEPORT_TICK.remove(onlineMaid.getUUID());
             syncToClients(onlineMaid);
@@ -1251,7 +1261,8 @@ public final class MaidRelationManager {
                     radius,
                     anchorPos,
                     anchorDim,
-                    false
+                    false,
+                    chatSuffix
             );
 
             master.sendSystemMessage(Component.translatable(
@@ -1267,7 +1278,7 @@ public final class MaidRelationManager {
                 return;
             }
 
-            savedData.putEntry(saved.withRange(mode, radius, anchorPos, anchorDim, true));
+            savedData.putEntry(saved.withRangeAndChatSuffix(mode, radius, anchorPos, anchorDim, true, chatSuffix));
             master.sendSystemMessage(Component.translatable(
                     "message.companion_contract.roster.range_updated_offline",
                     saved.maidName(),

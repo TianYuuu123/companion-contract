@@ -30,7 +30,8 @@ public record MaidRosterEntry(
         MaidRangeMode rangeMode,
         int rangeRadius,
         BlockPos anchorPos,
-        ResourceLocation anchorDimension
+        ResourceLocation anchorDimension,
+        String chatSuffix
 ) {
 
     public static final double DISTANCE_UNKNOWN = -1.0D;
@@ -55,11 +56,12 @@ public record MaidRosterEntry(
             int rangeRadius = ByteBufCodecs.VAR_INT.decode(buf);
             BlockPos anchorPos = BlockPos.STREAM_CODEC.decode(buf);
             ResourceLocation anchorDimension = ResourceLocation.STREAM_CODEC.decode(buf);
+            String chatSuffix = ByteBufCodecs.STRING_UTF8.decode(buf);
             return new MaidRosterEntry(
                     isPlayerMaid, isSelfContract, maidUuid, maidName, online, canRemoteBackpack,
                     canRelease, directMasterName,
                     health, maxHealth, foodLevel, distance,
-                    rangeMode, rangeRadius, anchorPos, anchorDimension
+                    rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix
             );
         }
 
@@ -81,6 +83,7 @@ public record MaidRosterEntry(
             ByteBufCodecs.VAR_INT.encode(buf, entry.rangeRadius());
             BlockPos.STREAM_CODEC.encode(buf, entry.anchorPos());
             ResourceLocation.STREAM_CODEC.encode(buf, entry.anchorDimension());
+            ByteBufCodecs.STRING_UTF8.encode(buf, entry.chatSuffix() == null ? "" : entry.chatSuffix());
         }
     };
 }

@@ -24,7 +24,8 @@ public record SyncMasterStatusPayload(
         boolean hasDreamCatCrystal,
         int reviveChancePercent,
         int reviveInvulnSeconds,
-        int reviveRecoverSeconds
+        int reviveRecoverSeconds,
+        boolean muted
 ) implements CustomPacketPayload {
 
     public static final Type<SyncMasterStatusPayload> TYPE =
@@ -43,6 +44,7 @@ public record SyncMasterStatusPayload(
                 ByteBufCodecs.VAR_INT.encode(buf, payload.reviveChancePercent());
                 ByteBufCodecs.VAR_INT.encode(buf, payload.reviveInvulnSeconds());
                 ByteBufCodecs.VAR_INT.encode(buf, payload.reviveRecoverSeconds());
+                ByteBufCodecs.BOOL.encode(buf, payload.muted());
             },
             buf -> new SyncMasterStatusPayload(
                     ByteBufCodecs.BOOL.decode(buf),
@@ -55,7 +57,8 @@ public record SyncMasterStatusPayload(
                     ByteBufCodecs.BOOL.decode(buf),
                     ByteBufCodecs.VAR_INT.decode(buf),
                     ByteBufCodecs.VAR_INT.decode(buf),
-                    ByteBufCodecs.VAR_INT.decode(buf)
+                    ByteBufCodecs.VAR_INT.decode(buf),
+                    ByteBufCodecs.BOOL.decode(buf)
             )
     );
 

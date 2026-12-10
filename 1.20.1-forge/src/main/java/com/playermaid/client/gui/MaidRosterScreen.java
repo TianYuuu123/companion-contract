@@ -114,6 +114,7 @@ public class MaidRosterScreen extends Screen {
     private EditBox posZBox;
     private Button useCurrentPosBtn;
     private Button useSelectedPosBtn;
+    private EditBox chatSuffixBox;
     private Button applyBtn;
     private Button hudSettingsBtn;
 
@@ -257,6 +258,13 @@ public class MaidRosterScreen extends Screen {
                 btn -> fillSelectedPosition()
         ).bounds(rx + 87, quickY, 81, 18).build());
 
+        // Chat suffix EditBox (top + 172, maxLength = 16; empty disables suffix)
+        this.chatSuffixBox = this.addRenderableWidget(new EditBox(
+                this.font, rx + 28, top + 172, RIGHT_PAGE_W - 28, 16,
+                Component.translatable("gui.companion_contract.roster.chat_suffix_label")
+        ));
+        this.chatSuffixBox.setMaxLength(MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
+
         // Bottom side-by-side buttons: Apply Settings (left) + HUD Settings (right), aligned with quick-fill row (81 + 6 + 81 = 168)
         this.applyBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.companion_contract.roster.apply"),
@@ -373,6 +381,7 @@ public class MaidRosterScreen extends Screen {
             this.posXBox.setValue("0");
             this.posYBox.setValue("64");
             this.posZBox.setValue("0");
+            this.chatSuffixBox.setValue("");
             return;
         }
         this.editMode = entry.rangeMode();
@@ -381,6 +390,7 @@ public class MaidRosterScreen extends Screen {
         this.posXBox.setValue(String.valueOf(entry.anchorPos().getX()));
         this.posYBox.setValue(String.valueOf(entry.anchorPos().getY()));
         this.posZBox.setValue(String.valueOf(entry.anchorPos().getZ()));
+        this.chatSuffixBox.setValue(entry.chatSuffix() == null ? "" : entry.chatSuffix());
     }
 
     private void setEditMode(MaidRangeMode mode) {
@@ -469,12 +479,14 @@ public class MaidRosterScreen extends Screen {
         }
 
         this.feedbackMessage = null;
+        String suffixValue = MaidRelationData.sanitizeChatSuffix(this.chatSuffixBox.getValue());
         ModNetwork.sendToServer(new UpdateMaidRangePacket(
                 entry.maidUuid(),
                 this.editMode,
                 radius,
                 anchorPos,
-                anchorDim
+                anchorDim,
+                suffixValue
         ));
     }
 
@@ -521,6 +533,10 @@ public class MaidRosterScreen extends Screen {
         this.useSelectedPosBtn.visible = showRange;
         this.useCurrentPosBtn.active = coordsEnabled;
         this.useSelectedPosBtn.active = coordsEnabled && this.hasSelectedPos;
+
+        this.chatSuffixBox.visible = showRange;
+        this.chatSuffixBox.setEditable(canEditRange);
+        this.chatSuffixBox.active = canEditRange;
 
         this.applyBtn.visible = showRange;
         this.applyBtn.active = canEditRange;
@@ -957,18 +973,29 @@ public class MaidRosterScreen extends Screen {
         guiGraphics.drawString(this.font, "Y", rx + 58, top + 120, coordColor, false);
         guiGraphics.drawString(this.font, "Z", rx + 115, top + 120, coordColor, false);
 
-        // Dimension readout
+        // Dimension readout (moved up to top + 158 to make room for Chat Suffix row at top + 172)
         String dimStr = this.editDimension != null ? this.editDimension.toString() : "-";
         Component dimLabel = Component.translatable("gui.companion_contract.roster.dimension_label", dimStr);
-        guiGraphics.drawString(this.font, clipText(dimLabel.getString(), RIGHT_PAGE_W), rx, top + 162, coordColor, false);
+        guiGraphics.drawString(this.font, clipText(dimLabel.getString(), RIGHT_PAGE_W), rx, top + 158, coordColor, false);
 
-        // Inline feedback (validation error or saved notice)
+        // Chat suffix label
+        int suffixColor = canEditRange ? INK_MID : INK_DISABLED;
+        guiGraphics.drawString(
+                this.font,
+                Component.translatable("gui.companion_contract.roster.chat_suffix_label"),
+                rx,
+                top + 176,
+                suffixColor,
+                false
+        );
+
+        // Inline feedback (validation error or saved notice; placed at top + 190 above bottom buttons at top + 201)
         if (this.feedbackMessage != null) {
             guiGraphics.drawString(
                     this.font,
                     clipText(this.feedbackMessage.getString(), RIGHT_PAGE_W),
                     rx,
-                    top + 178,
+                    top + 190,
                     this.feedbackColor,
                     false
             );
@@ -1117,11 +1144,17 @@ public class MaidRosterScreen extends Screen {
 
         // 2. Right page dimension tooltip or disabled "use selected pos" tooltip (only in range mode)
         if (!this.hudSettingsMode) {
-            if (mouseX >= rightPageX && mouseX <= rightPageX + RIGHT_PAGE_W && mouseY >= top + 160 && mouseY <= top + 172) {
+            if (mouseX >= rightPageX && mouseX <= rightPageX + RIGHT_PAGE_W && mouseY >= top + 156 && mouseY <= top + 168) {
                 String dimStr = this.editDimension != null ? this.editDimension.toString() : "-";
                 guiGraphics.renderTooltip(
                         this.font,
                         Component.translatable("gui.companion_contract.roster.dimension_label", dimStr),
+                        mouseX, mouseY
+                );
+            } else if (this.chatSuffixBox.isHovered() && isEditablePlayerMaidSelected()) {
+                guiGraphics.renderTooltip(
+                        this.font,
+                        Component.translatable("gui.companion_contract.roster.chat_suffix_tooltip"),
                         mouseX, mouseY
                 );
             } else if (this.useSelectedPosBtn.isHovered() && isEditablePlayerMaidSelected() && !this.hasSelectedPos) {

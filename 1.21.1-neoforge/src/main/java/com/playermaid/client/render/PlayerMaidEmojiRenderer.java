@@ -1,0 +1,183 @@
+package com.playermaid.client.render;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.playermaid.network.SyncMaidEmojiPayload;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
+import org.joml.Matrix4f;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Renders overhead Touhou Little Maid emoji bubbles above muted player maids.
+ * Uses vanilla MultiBufferSource RenderTypes (no raw RenderSystem state mutations)
+ * for full shader and mod compatibility.
+ */
+public final class PlayerMaidEmojiRenderer {
+
+    private static final float BASE_SCALE = 0.025F;
+    private static final float FADE_IN_TICKS = 6.0F;
+    private static final float FADE_OUT_TICKS = 12.0F;
+
+    private record ActiveEmoji(ResourceLocation texture, long startGameTime, int durationTicks) {
+    }
+
+    private static final Map<UUID, ActiveEmoji> ACTIVE_EMOJIS = new ConcurrentHashMap<>();
+
+    public static void showEmoji(SyncMaidEmojiPayload payload) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null || payload.playerUuid() == null || payload.emojiTexture() == null) {
+            return;
+        }
+        int duration = Math.max(20, payload.durationTicks());
+        ACTIVE_EMOJIS.put(payload.playerUuid(), new ActiveEmoji(
+                payload.emojiTexture(),
+                level.getGameTime(),
+                duration
+        ));
+    }
+
+    public static void clear() {
+        ACTIVE_EMOJIS.clear();
+    }
+
+    @SubscribeEvent
+    public void onRenderPlayerPost(RenderPlayerEvent.Post event) {
+        Player player = event.getEntity();
+        ActiveEmoji active = ACTIVE_EMOJIS.get(player.getUUID());
+        if (active == null) {
+            return;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return;
+        }
+
+        float elapsed = (level.getGameTime() - active.startGameTime()) + event.getPartialTick();
+        if (elapsed < 0.0F) {
+            elapsed = 0.0F;
+        }
+        if (elapsed >= active.durationTicks()) {
+            ACTIVE_EMOJIS.remove(player.getUUID(), active);
+            return;
+        }
+
+        float animScale;
+        float alpha;
+        if (elapsed < FADE_IN_TICKS) {
+            float t = Mth.clamp(elapsed / FADE_IN_TICKS, 0.0F, 1.0F);
+            // Gentle spring ease-out-back pop-in
+            float c1 = 1.70158F;
+            float c3 = c1 + 1.0F;
+            float eased = 1.0F + c3 * (float) Math.pow(t - 1.0F, 3.0F) + c1 * (float) Math.pow(t - 1.0F, 2.0F);
+            animScale = 0.35F + 0.65F * eased;
+            alpha = t;
+        } else if (elapsed > active.durationTicks() - FADE_OUT_TICKS) {
+            float remain = Mth.clamp((active.durationTicks() - elapsed) / FADE_OUT_TICKS, 0.0F, 1.0F);
+            animScale = 0.85F + 0.15F * remain;
+            alpha = remain;
+        } else {
+            animScale = 1.0F;
+            alpha = 1.0F;
+        }
+
+        int alphaInt = Mth.clamp(Math.round(alpha * 255.0F), 0, 255);
+        if (alphaInt <= 4) {
+            return;
+        }
+
+        PoseStack poseStack = event.getPoseStack();
+        MultiBufferSource bufferSource = event.getMultiBufferSource();
+
+        poseStack.pushPose();
+        try {
+            // Position slightly above the player's name tag with gentle float
+            float bob = Mth.sin(elapsed * 0.15F) * 0.035F;
+            poseStack.translate(0.0D, player.getBbHeight() + 0.95D + bob, 0.0D);
+            poseStack.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
+            float finalScale = BASE_SCALE * animScale;
+            poseStack.scale(finalScale, -finalScale, finalScale);
+
+            Matrix4f mat = poseStack.last().pose();
+
+            // 1. Soft rounded parchment-cream speech bubble backdrop + 1px border + bottom tail (non-overlapping quads)
+            VertexConsumer bgConsumer = bufferSource.getBuffer(RenderType.textBackground());
+            int borderAlpha = Mth.clamp(Math.round(alpha * 220.0F), 0, 255);
+            int fillAlpha = Mth.clamp(Math.round(alpha * 238.0F), 0, 255);
+
+            // Outer 1px border ring (non-overlapping strips)
+            emitSolidQuad(bgConsumer, mat, -15.0F, -16.0F, 15.0F, -15.0F, 0.0F, 138, 102, 128, borderAlpha); // top
+            emitSolidQuad(bgConsumer, mat, -15.0F, 15.0F, -3.0F, 16.0F, 0.0F, 138, 102, 128, borderAlpha);   // bottom-left
+            emitSolidQuad(bgConsumer, mat, 3.0F, 15.0F, 15.0F, 16.0F, 0.0F, 138, 102, 128, borderAlpha);     // bottom-right
+            emitSolidQuad(bgConsumer, mat, -16.0F, -15.0F, -15.0F, 15.0F, 0.0F, 138, 102, 128, borderAlpha); // left
+            emitSolidQuad(bgConsumer, mat, 15.0F, -15.0F, 16.0F, 15.0F, 0.0F, 138, 102, 128, borderAlpha);   // right
+            // Tail border
+            emitSolidQuad(bgConsumer, mat, -4.0F, 16.0F, -2.0F, 17.5F, 0.0F, 138, 102, 128, borderAlpha);
+            emitSolidQuad(bgConsumer, mat, 2.0F, 16.0F, 4.0F, 17.5F, 0.0F, 138, 102, 128, borderAlpha);
+            emitSolidQuad(bgConsumer, mat, -2.0F, 17.5F, 2.0F, 19.5F, 0.0F, 138, 102, 128, borderAlpha);
+
+            // Inner warm cream fill (non-overlapping strips)
+            emitSolidQuad(bgConsumer, mat, -15.0F, -15.0F, 15.0F, 15.0F, 0.005F, 252, 246, 236, fillAlpha);
+            emitSolidQuad(bgConsumer, mat, -3.0F, 15.0F, 3.0F, 16.0F, 0.005F, 252, 246, 236, fillAlpha);
+            emitSolidQuad(bgConsumer, mat, -2.0F, 16.0F, 2.0F, 17.5F, 0.005F, 252, 246, 236, fillAlpha);
+
+            // 2. Centered 24x24 Touhou Little Maid emoji texture at z = 0.02F
+            VertexConsumer iconConsumer = bufferSource.getBuffer(RenderType.text(active.texture()));
+            emitTexturedQuad(iconConsumer, mat, -12.0F, -12.0F, 12.0F, 12.0F, 0.02F, 255, 255, 255, alphaInt);
+        } finally {
+            poseStack.popPose();
+        }
+    }
+
+    private static void emitSolidQuad(
+            VertexConsumer consumer,
+            Matrix4f mat,
+            float x1,
+            float y1,
+            float x2,
+            float y2,
+            float z,
+            int r,
+            int g,
+            int b,
+            int a
+    ) {
+        consumer.addVertex(mat, x1, y1, z).setColor(r, g, b, a).setLight(LightTexture.FULL_BRIGHT);
+        consumer.addVertex(mat, x1, y2, z).setColor(r, g, b, a).setLight(LightTexture.FULL_BRIGHT);
+        consumer.addVertex(mat, x2, y2, z).setColor(r, g, b, a).setLight(LightTexture.FULL_BRIGHT);
+        consumer.addVertex(mat, x2, y1, z).setColor(r, g, b, a).setLight(LightTexture.FULL_BRIGHT);
+    }
+
+    private static void emitTexturedQuad(
+            VertexConsumer consumer,
+            Matrix4f mat,
+            float x1,
+            float y1,
+            float x2,
+            float y2,
+            float z,
+            int r,
+            int g,
+            int b,
+            int a
+    ) {
+        consumer.addVertex(mat, x1, y1, z).setColor(r, g, b, a).setUv(0.0F, 0.0F).setLight(LightTexture.FULL_BRIGHT);
+        consumer.addVertex(mat, x1, y2, z).setColor(r, g, b, a).setUv(0.0F, 1.0F).setLight(LightTexture.FULL_BRIGHT);
+        consumer.addVertex(mat, x2, y2, z).setColor(r, g, b, a).setUv(1.0F, 1.0F).setLight(LightTexture.FULL_BRIGHT);
+        consumer.addVertex(mat, x2, y1, z).setColor(r, g, b, a).setUv(1.0F, 0.0F).setLight(LightTexture.FULL_BRIGHT);
+    }
+}

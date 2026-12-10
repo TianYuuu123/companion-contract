@@ -26,7 +26,8 @@ public record MaidRelationData(
         int rangeRadius,
         BlockPos anchorPos,
         ResourceLocation anchorDimension,
-        PlayerMaidTask task
+        PlayerMaidTask task,
+        String chatSuffix
 ) {
 
     public static final int DEFAULT_RANGE_RADIUS = 32;
@@ -34,6 +35,8 @@ public record MaidRelationData(
     public static final int MAX_RANGE_RADIUS = 256;
     public static final BlockPos DEFAULT_ANCHOR_POS = BlockPos.ZERO;
     public static final ResourceLocation DEFAULT_ANCHOR_DIMENSION = Level.OVERWORLD.location();
+    public static final String DEFAULT_CHAT_SUFFIX = "喵";
+    public static final int MAX_CHAT_SUFFIX_LENGTH = 16;
 
     public static final MaidRelationData EMPTY = new MaidRelationData(
             Optional.empty(),
@@ -42,7 +45,8 @@ public record MaidRelationData(
             DEFAULT_RANGE_RADIUS,
             DEFAULT_ANCHOR_POS,
             DEFAULT_ANCHOR_DIMENSION,
-            PlayerMaidTask.IDLE
+            PlayerMaidTask.IDLE,
+            DEFAULT_CHAT_SUFFIX
     );
 
     public static final Codec<MaidRelationData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -53,14 +57,15 @@ public record MaidRelationData(
             BlockPos.CODEC.optionalFieldOf("anchor_pos", DEFAULT_ANCHOR_POS).forGetter(MaidRelationData::anchorPos),
             ResourceLocation.CODEC.optionalFieldOf("anchor_dimension", DEFAULT_ANCHOR_DIMENSION)
                     .forGetter(MaidRelationData::anchorDimension),
-            PlayerMaidTask.CODEC.optionalFieldOf("task", PlayerMaidTask.IDLE).forGetter(MaidRelationData::task)
+            PlayerMaidTask.CODEC.optionalFieldOf("task", PlayerMaidTask.IDLE).forGetter(MaidRelationData::task),
+            Codec.STRING.optionalFieldOf("chat_suffix", DEFAULT_CHAT_SUFFIX).forGetter(MaidRelationData::chatSuffix)
     ).apply(instance, MaidRelationData::new));
 
     private static final StreamCodec<ByteBuf, Optional<UUID>> OPTIONAL_UUID_CODEC =
             ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC);
 
     /**
-     * Uses StreamCodec.of because 7 fields exceed StreamCodec.composite's 6-argument overload.
+     * Uses StreamCodec.of because 8 fields exceed StreamCodec.composite's 6-argument overload.
      */
     public static final StreamCodec<ByteBuf, MaidRelationData> STREAM_CODEC = StreamCodec.of(
             (buf, data) -> {
@@ -71,6 +76,7 @@ public record MaidRelationData(
                 BlockPos.STREAM_CODEC.encode(buf, data.anchorPos());
                 ResourceLocation.STREAM_CODEC.encode(buf, data.anchorDimension());
                 PlayerMaidTask.STREAM_CODEC.encode(buf, data.task());
+                ByteBufCodecs.STRING_UTF8.encode(buf, data.chatSuffix());
             },
             buf -> new MaidRelationData(
                     OPTIONAL_UUID_CODEC.decode(buf),
@@ -79,7 +85,8 @@ public record MaidRelationData(
                     ByteBufCodecs.VAR_INT.decode(buf),
                     BlockPos.STREAM_CODEC.decode(buf),
                     ResourceLocation.STREAM_CODEC.decode(buf),
-                    PlayerMaidTask.STREAM_CODEC.decode(buf)
+                    PlayerMaidTask.STREAM_CODEC.decode(buf),
+                    ByteBufCodecs.STRING_UTF8.decode(buf)
             )
     );
 
@@ -91,14 +98,26 @@ public record MaidRelationData(
         anchorPos = anchorPos == null ? DEFAULT_ANCHOR_POS : anchorPos.immutable();
         anchorDimension = anchorDimension == null ? DEFAULT_ANCHOR_DIMENSION : anchorDimension;
         task = task == null ? PlayerMaidTask.IDLE : task;
+        chatSuffix = sanitizeChatSuffix(chatSuffix);
     }
 
     public static int clampRadius(int radius) {
         return Math.clamp(radius, MIN_RANGE_RADIUS, MAX_RANGE_RADIUS);
     }
 
+    public static String sanitizeChatSuffix(String raw) {
+        if (raw == null) {
+            return DEFAULT_CHAT_SUFFIX;
+        }
+        String cleaned = raw.replace("\r", "").replace("\n", "");
+        if (cleaned.length() > MAX_CHAT_SUFFIX_LENGTH) {
+            cleaned = cleaned.substring(0, MAX_CHAT_SUFFIX_LENGTH);
+        }
+        return cleaned;
+    }
+
     /**
-     * Creates a new relation with default (unrestricted) activity range and IDLE task.
+     * Creates a new relation with default (unrestricted) activity range, IDLE task, and default chat suffix.
      */
     public static MaidRelationData of(UUID masterUuid, String masterName) {
         return new MaidRelationData(
@@ -108,7 +127,8 @@ public record MaidRelationData(
                 DEFAULT_RANGE_RADIUS,
                 DEFAULT_ANCHOR_POS,
                 DEFAULT_ANCHOR_DIMENSION,
-                PlayerMaidTask.IDLE
+                PlayerMaidTask.IDLE,
+                DEFAULT_CHAT_SUFFIX
         );
     }
 
@@ -120,7 +140,40 @@ public record MaidRelationData(
                 clampRadius(radius),
                 pos,
                 dimension,
-                this.task
+                this.task,
+                this.chatSuffix
+        );
+    }
+
+    public MaidRelationData withRangeAndChatSuffix(
+            MaidRangeMode mode,
+            int radius,
+            BlockPos pos,
+            ResourceLocation dimension,
+            String newChatSuffix
+    ) {
+        return new MaidRelationData(
+                this.masterUuid,
+                this.masterName,
+                mode,
+                clampRadius(radius),
+                pos,
+                dimension,
+                this.task,
+                sanitizeChatSuffix(newChatSuffix)
+        );
+    }
+
+    public MaidRelationData withChatSuffix(String newChatSuffix) {
+        return new MaidRelationData(
+                this.masterUuid,
+                this.masterName,
+                this.rangeMode,
+                this.rangeRadius,
+                this.anchorPos,
+                this.anchorDimension,
+                this.task,
+                sanitizeChatSuffix(newChatSuffix)
         );
     }
 
@@ -132,7 +185,8 @@ public record MaidRelationData(
                 this.rangeRadius,
                 this.anchorPos,
                 this.anchorDimension,
-                newTask
+                newTask,
+                this.chatSuffix
         );
     }
 

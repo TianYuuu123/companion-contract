@@ -44,7 +44,8 @@ public class PlayerMaidSavedData extends SavedData {
             int rangeRadius,
             BlockPos anchorPos,
             ResourceLocation anchorDimension,
-            boolean pendingRangeUpdate
+            boolean pendingRangeUpdate,
+            String chatSuffix
     ) {
         public MaidEntry {
             maidName = maidName == null ? "" : maidName;
@@ -52,14 +53,16 @@ public class PlayerMaidSavedData extends SavedData {
             rangeRadius = MaidRelationData.clampRadius(rangeRadius);
             anchorPos = anchorPos == null ? MaidRelationData.DEFAULT_ANCHOR_POS : anchorPos.immutable();
             anchorDimension = anchorDimension == null ? MaidRelationData.DEFAULT_ANCHOR_DIMENSION : anchorDimension;
+            chatSuffix = MaidRelationData.sanitizeChatSuffix(chatSuffix);
         }
 
-        public MaidEntry withRange(
+        public MaidEntry withRangeAndChatSuffix(
                 MaidRangeMode mode,
                 int radius,
                 BlockPos pos,
                 ResourceLocation dimension,
-                boolean pending
+                boolean pending,
+                String newChatSuffix
         ) {
             return new MaidEntry(
                     this.maidUuid,
@@ -69,7 +72,8 @@ public class PlayerMaidSavedData extends SavedData {
                     MaidRelationData.clampRadius(radius),
                     pos,
                     dimension,
-                    pending
+                    pending,
+                    MaidRelationData.sanitizeChatSuffix(newChatSuffix)
             );
         }
 
@@ -85,6 +89,7 @@ public class PlayerMaidSavedData extends SavedData {
             tag.putInt("AnchorZ", this.anchorPos.getZ());
             tag.putString("AnchorDim", this.anchorDimension.toString());
             tag.putBoolean("PendingRangeUpdate", this.pendingRangeUpdate);
+            tag.putString("ChatSuffix", this.chatSuffix);
             return tag;
         }
 
@@ -110,7 +115,10 @@ public class PlayerMaidSavedData extends SavedData {
                 dim = MaidRelationData.DEFAULT_ANCHOR_DIMENSION;
             }
             boolean pending = tag.getBoolean("PendingRangeUpdate");
-            return new MaidEntry(maidUuid, masterUuid, maidName, mode, radius, pos, dim, pending);
+            String chatSuffix = tag.contains("ChatSuffix", Tag.TAG_STRING)
+                    ? MaidRelationData.sanitizeChatSuffix(tag.getString("ChatSuffix"))
+                    : MaidRelationData.DEFAULT_CHAT_SUFFIX;
+            return new MaidEntry(maidUuid, masterUuid, maidName, mode, radius, pos, dim, pending, chatSuffix);
         }
     }
 
@@ -211,10 +219,11 @@ public class PlayerMaidSavedData extends SavedData {
             int radius,
             BlockPos anchorPos,
             ResourceLocation anchorDimension,
-            boolean pendingRangeUpdate
+            boolean pendingRangeUpdate,
+            String chatSuffix
     ) {
         this.entries.put(maidUuid, new MaidEntry(
-                maidUuid, masterUuid, maidName, mode, radius, anchorPos, anchorDimension, pendingRangeUpdate
+                maidUuid, masterUuid, maidName, mode, radius, anchorPos, anchorDimension, pendingRangeUpdate, chatSuffix
         ));
         this.pendingOfflineReleases.remove(maidUuid);
         this.setDirty();

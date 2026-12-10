@@ -118,5 +118,17 @@ public final class ModNetwork {
                 SyncRitualReflectionPayload.STREAM_CODEC,
                 SyncRitualReflectionPayload::handleClient
         );
+
+        registrar.playToServer(
+                SendMaidEmojiPayload.TYPE,
+                SendMaidEmojiPayload.STREAM_CODEC,
+                SendMaidEmojiPayload::handleServer
+        );
+
+        registrar.playToClient(
+                SyncMaidEmojiPayload.TYPE,
+                SyncMaidEmojiPayload.STREAM_CODEC,
+                SyncMaidEmojiPayload::handleClient
+        );
     }
 }

@@ -23,7 +23,8 @@ public record UpdateMaidRangePayload(
         MaidRangeMode rangeMode,
         int rangeRadius,
         BlockPos anchorPos,
-        ResourceLocation anchorDimension
+        ResourceLocation anchorDimension,
+        String chatSuffix
 ) implements CustomPacketPayload {
 
     public static final Type<UpdateMaidRangePayload> TYPE =
@@ -40,6 +41,8 @@ public record UpdateMaidRangePayload(
             UpdateMaidRangePayload::anchorPos,
             ResourceLocation.STREAM_CODEC,
             UpdateMaidRangePayload::anchorDimension,
+            ByteBufCodecs.STRING_UTF8,
+            UpdateMaidRangePayload::chatSuffix,
             UpdateMaidRangePayload::new
     );
 

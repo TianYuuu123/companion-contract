@@ -7,7 +7,9 @@
     "BlockMaidBedMixin",
     "EntityBroomMixin",
     "FishingHookAccessor",
-    "ItemEntityAccessor"
+    "ItemEntityAccessor",
+    "PlayerOwnableMixin",
+    "ServerPlayerDeathMessageMixin"
   ],
   "client": [
     "client.BroomTipsOverlayMixin"

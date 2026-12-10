@@ -191,6 +191,24 @@ public final class ModNetwork {
                 SyncMaidSpellStatePacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT)
         );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                SendMaidEmojiPacket.class,
+                SendMaidEmojiPacket::encode,
+                SendMaidEmojiPacket::decode,
+                SendMaidEmojiPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                SyncMaidEmojiPacket.class,
+                SyncMaidEmojiPacket::encode,
+                SyncMaidEmojiPacket::decode,
+                SyncMaidEmojiPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
     }
 
     public static void sendToServer(Object packet) {

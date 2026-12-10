@@ -1,6 +1,7 @@
 package com.playermaid.network;
 
 import com.playermaid.capability.MaidRangeMode;
+import com.playermaid.capability.MaidRelationData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -27,7 +28,8 @@ public record MaidRosterEntry(
         MaidRangeMode rangeMode,
         int rangeRadius,
         BlockPos anchorPos,
-        ResourceLocation anchorDimension
+        ResourceLocation anchorDimension,
+        String chatSuffix
 ) {
 
     public static final double DISTANCE_UNKNOWN = -1.0D;
@@ -50,6 +52,7 @@ public record MaidRosterEntry(
         buf.writeVarInt(this.rangeRadius);
         buf.writeBlockPos(this.anchorPos);
         buf.writeResourceLocation(this.anchorDimension);
+        buf.writeUtf(this.chatSuffix == null ? "" : this.chatSuffix, MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
     }
 
     public static MaidRosterEntry readFromBuf(FriendlyByteBuf buf) {
@@ -69,11 +72,12 @@ public record MaidRosterEntry(
         int rangeRadius = buf.readVarInt();
         BlockPos anchorPos = buf.readBlockPos();
         ResourceLocation anchorDimension = buf.readResourceLocation();
+        String chatSuffix = buf.readUtf(MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
         return new MaidRosterEntry(
                 isPlayerMaid, isSelfContract, maidUuid, maidName, online, canRemoteBackpack,
                 canRelease, directMasterName,
                 health, maxHealth, foodLevel, distance,
-                rangeMode, rangeRadius, anchorPos, anchorDimension
+                rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix
         );
     }
 }
