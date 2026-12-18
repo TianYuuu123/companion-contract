@@ -88,6 +88,9 @@ dependencies {
     compileOnly fg.deobf("local:curios-forge:5.14.1")
     compileOnly fg.deobf("local:octolib:0.5.0.2")
 
+    // Optional soft dependency: Jade 11.13.3 (1.20.1 Forge)
+    compileOnly fg.deobf("local:jade-forge:11.13.3")
+
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
 

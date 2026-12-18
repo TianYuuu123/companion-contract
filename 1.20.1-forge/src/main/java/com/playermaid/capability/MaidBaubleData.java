@@ -10,11 +10,12 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Persistent 9-slot bauble inventory attached to each player maid.
+ * Persistent 30-slot (5x6) bauble inventory attached to each player maid.
+ * Automatically compatible with legacy 9-slot NBT saves.
  */
 public final class MaidBaubleData {
 
-    public static final int SLOT_COUNT = 9;
+    public static final int SLOT_COUNT = 30;
 
     private final NonNullList<ItemStack> items;
 

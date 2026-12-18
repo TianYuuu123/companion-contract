@@ -61,7 +61,6 @@ public final class PlayerMaidClient {
         modEventBus.addListener(PlayerMaidClient::registerGuiOverlays);
         MinecraftForge.EVENT_BUS.register(new ClientEvents());
         MinecraftForge.EVENT_BUS.register(new WaterMirrorRenderer());
-        MinecraftForge.EVENT_BUS.register(new PlayerMaidEmojiRenderer());
         MaidSpellCompat.registerClientEvents(modEventBus);
     }
 

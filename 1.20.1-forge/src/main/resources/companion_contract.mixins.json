@@ -13,7 +13,8 @@
     "ServerPlayerDeathMessageMixin"
   ],
   "client": [
-    "client.BroomTipsOverlayMixin"
+    "client.BroomTipsOverlayMixin",
+    "client.EntityRenderDispatcherMixin"
   ],
   "injectors": {
     "defaultRequire": 1

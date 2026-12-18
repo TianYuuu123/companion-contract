@@ -44,6 +44,7 @@ final class PlayerMaidHaloLayer extends RenderLayer<AbstractClientPlayer, Player
             float netHeadYaw,
             float headPitch
     ) {
+        MaidSpellClientCompat.markLayerRendered(player.getId());
         if (player.isInvisible()) {
             return;
         }

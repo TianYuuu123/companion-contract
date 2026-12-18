@@ -1,6 +1,7 @@
 package com.playermaid.network;
 
 import com.playermaid.PlayerMaidMod;
+import com.playermaid.diary.DiaryManager;
 import com.playermaid.relation.MaidRelationManager;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.ChatFormatting;
@@ -81,6 +82,7 @@ public record SendMaidEmojiPayload(ResourceLocation emojiTexture) implements Cus
                 return;
             }
             LAST_SEND_TICK.put(sender.getUUID(), now);
+            DiaryManager.onEmojiSent(sender);
 
             ServerLevel level = sender.serverLevel();
             SyncMaidEmojiPayload sync = new SyncMaidEmojiPayload(

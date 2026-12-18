@@ -1,19 +1,15 @@
 package com.playermaid.client.render;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.client.event.RenderPlayerEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.joml.Matrix4f;
 
 import java.util.Map;
@@ -21,47 +17,60 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Renders an overhead speech bubble containing a Touhou Little Maid emoji above muted player maids.
- * Features elastic pop-in scaling (first 6 ticks) and smooth fade-out (last 12 ticks).
+ * Renders overhead Touhou Little Maid emoji bubbles above contracted player maids.
+ * Invoked from {@code EntityRenderDispatcherMixin} so it works with both vanilla player models
+ * and model-replacement mods (such as Yes Steve Model). Uses vanilla {@link MultiBufferSource}
+ * RenderTypes (no raw RenderSystem state mutations) for full shader and mod compatibility.
  */
 public final class PlayerMaidEmojiRenderer {
 
-    private static final float POP_IN_TICKS = 6.0F;
+    private static final float BASE_SCALE = 0.025F;
+    private static final float FADE_IN_TICKS = 6.0F;
     private static final float FADE_OUT_TICKS = 12.0F;
-    private static final float BASE_WORLD_SCALE = 0.025F;
-    private static final float ICON_HALF = 12.0F; // 24x24 emoji
-    private static final float BUBBLE_PAD = 4.0F; // 32x32 rounded bubble
 
     private record ActiveEmoji(ResourceLocation texture, long startGameTime, int durationTicks) {
     }
 
     private static final Map<UUID, ActiveEmoji> ACTIVE_EMOJIS = new ConcurrentHashMap<>();
 
+    private PlayerMaidEmojiRenderer() {
+    }
+
     public static void showEmoji(UUID playerUuid, ResourceLocation texture, int durationTicks) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || playerUuid == null || texture == null || durationTicks <= 0) {
+        ClientLevel level = mc.level;
+        if (level == null || playerUuid == null || texture == null || durationTicks <= 0) {
             return;
         }
-        ACTIVE_EMOJIS.put(playerUuid, new ActiveEmoji(texture, mc.level.getGameTime(), durationTicks));
+        int duration = Math.max(20, durationTicks);
+        ACTIVE_EMOJIS.put(playerUuid, new ActiveEmoji(texture, level.getGameTime(), duration));
     }
 
     public static void clear() {
         ACTIVE_EMOJIS.clear();
     }
 
-    @SubscribeEvent
-    public void onRenderPlayerPost(RenderPlayerEvent.Post event) {
-        Player player = event.getEntity();
-        if (player == null || player.level() == null || player.isInvisible()) {
+    public static void renderForPlayer(
+            Player player,
+            float partialTick,
+            PoseStack pose,
+            MultiBufferSource bufferSource
+    ) {
+        if (player == null || player.level() == null || player.isInvisible() || player.isSpectator()) {
             return;
         }
-
         ActiveEmoji active = ACTIVE_EMOJIS.get(player.getUUID());
         if (active == null) {
             return;
         }
 
-        float elapsed = (player.level().getGameTime() - active.startGameTime()) + event.getPartialTick();
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return;
+        }
+
+        float elapsed = (level.getGameTime() - active.startGameTime()) + partialTick;
         if (elapsed < 0.0F) {
             elapsed = 0.0F;
         }
@@ -70,93 +79,75 @@ public final class PlayerMaidEmojiRenderer {
             return;
         }
 
-        // Elastic pop-in scale (first 6 ticks) and gentle fade-out (last 12 ticks)
-        float animScale = 1.0F;
-        float alpha = 1.0F;
-        if (elapsed < POP_IN_TICKS) {
-            float t = elapsed / POP_IN_TICKS;
-            // Smooth elastic overshoot: 0.25 -> 1.12 -> 1.0
+        float animScale;
+        float alpha;
+        if (elapsed < FADE_IN_TICKS) {
+            float t = Mth.clamp(elapsed / FADE_IN_TICKS, 0.0F, 1.0F);
+            // Gentle spring ease-out-back pop-in
             float c1 = 1.70158F;
             float c3 = c1 + 1.0F;
             float inv = t - 1.0F;
-            animScale = Math.max(0.2F, 1.0F + c3 * inv * inv * inv + c1 * inv * inv);
-            alpha = Mth.clamp(t * 1.4F, 0.0F, 1.0F);
+            float eased = 1.0F + c3 * inv * inv * inv + c1 * inv * inv;
+            animScale = 0.35F + 0.65F * eased;
+            alpha = t;
         } else if (elapsed > active.durationTicks() - FADE_OUT_TICKS) {
-            float remain = active.durationTicks() - elapsed;
-            alpha = Mth.clamp(remain / FADE_OUT_TICKS, 0.0F, 1.0F);
+            float remain = Mth.clamp((active.durationTicks() - elapsed) / FADE_OUT_TICKS, 0.0F, 1.0F);
+            animScale = 0.85F + 0.15F * remain;
+            alpha = remain;
+        } else {
+            animScale = 1.0F;
+            alpha = 1.0F;
         }
 
-        Minecraft mc = Minecraft.getInstance();
-        PoseStack pose = event.getPoseStack();
+        int alphaInt = Mth.clamp(Math.round(alpha * 255.0F), 0, 255);
+        if (alphaInt <= 4) {
+            return;
+        }
+
         pose.pushPose();
         try {
-            // Position above player's nameplate, facing the camera
-            pose.translate(0.0D, player.getBbHeight() + 0.95F, 0.0D);
+            // Position slightly above the player's nameplate with gentle float
+            float bob = Mth.sin(elapsed * 0.15F) * 0.035F;
+            pose.translate(0.0D, player.getBbHeight() + 0.95D + bob, 0.0D);
             pose.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
-            float worldScale = BASE_WORLD_SCALE * animScale;
+            float worldScale = BASE_SCALE * animScale;
+            // Match 1.20.1 EntityRenderer#renderNameTag billboard orientation (-X, -Y, +Z; -Z faces camera)
             pose.scale(-worldScale, -worldScale, worldScale);
 
-            Matrix4f matrix = pose.last().pose();
+            Matrix4f mat = pose.last().pose();
 
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(false);
-            RenderSystem.disableCull();
+            // 1. Soft rounded parchment-cream speech bubble backdrop + 1px border + bottom tail (non-overlapping strips)
+            VertexConsumer bgConsumer = bufferSource.getBuffer(RenderType.textBackground());
+            int borderAlpha = Mth.clamp(Math.round(alpha * 220.0F), 0, 255);
+            int fillAlpha = Mth.clamp(Math.round(alpha * 238.0F), 0, 255);
 
-            float halfW = ICON_HALF + BUBBLE_PAD;
-            float halfH = ICON_HALF + BUBBLE_PAD;
+            // Outer 1px border ring at z = 0.01F (non-overlapping strips prevent translucent double-blending)
+            emitSolidQuad(bgConsumer, mat, -15.0F, -16.0F, 15.0F, -15.0F, 0.01F, 138, 102, 128, borderAlpha); // top
+            emitSolidQuad(bgConsumer, mat, -15.0F, 15.0F, -3.0F, 16.0F, 0.01F, 138, 102, 128, borderAlpha);   // bottom-left
+            emitSolidQuad(bgConsumer, mat, 3.0F, 15.0F, 15.0F, 16.0F, 0.01F, 138, 102, 128, borderAlpha);     // bottom-right
+            emitSolidQuad(bgConsumer, mat, -16.0F, -15.0F, -15.0F, 15.0F, 0.01F, 138, 102, 128, borderAlpha); // left
+            emitSolidQuad(bgConsumer, mat, 15.0F, -15.0F, 16.0F, 15.0F, 0.01F, 138, 102, 128, borderAlpha);   // right
+            // Tail border
+            emitSolidQuad(bgConsumer, mat, -4.0F, 16.0F, -2.0F, 17.5F, 0.01F, 138, 102, 128, borderAlpha);
+            emitSolidQuad(bgConsumer, mat, 2.0F, 16.0F, 4.0F, 17.5F, 0.01F, 138, 102, 128, borderAlpha);
+            emitSolidQuad(bgConsumer, mat, -2.0F, 17.5F, 2.0F, 19.5F, 0.01F, 138, 102, 128, borderAlpha);
 
-            // 1. Rounded cream-white bubble background + warm border + bottom pointer triangle
-            drawRoundedBubble(matrix, -halfW, -halfH, halfW, halfH, alpha);
+            // Inner warm cream fill at z = 0.0F (non-overlapping strips)
+            emitSolidQuad(bgConsumer, mat, -15.0F, -15.0F, 15.0F, 15.0F, 0.0F, 252, 246, 236, fillAlpha);
+            emitSolidQuad(bgConsumer, mat, -3.0F, 15.0F, 3.0F, 16.0F, 0.0F, 252, 246, 236, fillAlpha);
+            emitSolidQuad(bgConsumer, mat, -2.0F, 16.0F, 2.0F, 17.5F, 0.0F, 252, 246, 236, fillAlpha);
 
-            // 2. 24x24 Touhou Little Maid emoji texture centered inside the bubble
-            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-            RenderSystem.setShaderTexture(0, active.texture());
-            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-
-            int iconAlpha = Math.round(255.0F * alpha);
-            BufferBuilder texBuf = Tesselator.getInstance().getBuilder();
-            texBuf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-            texBuf.vertex(matrix, -ICON_HALF, ICON_HALF, -0.02F).uv(0.0F, 1.0F).color(255, 255, 255, iconAlpha).endVertex();
-            texBuf.vertex(matrix, ICON_HALF, ICON_HALF, -0.02F).uv(1.0F, 1.0F).color(255, 255, 255, iconAlpha).endVertex();
-            texBuf.vertex(matrix, ICON_HALF, -ICON_HALF, -0.02F).uv(1.0F, 0.0F).color(255, 255, 255, iconAlpha).endVertex();
-            texBuf.vertex(matrix, -ICON_HALF, -ICON_HALF, -0.02F).uv(0.0F, 0.0F).color(255, 255, 255, iconAlpha).endVertex();
-            BufferUploader.drawWithShader(texBuf.end());
+            // 2. Centered 24x24 Touhou Little Maid emoji texture at z = -0.02F (closest to camera)
+            VertexConsumer iconConsumer = bufferSource.getBuffer(RenderType.text(active.texture()));
+            emitTexturedQuad(iconConsumer, mat, -12.0F, -12.0F, 12.0F, 12.0F, -0.02F, 255, 255, 255, alphaInt);
         } finally {
-            RenderSystem.enableCull();
-            RenderSystem.depthMask(true);
-            RenderSystem.disableBlend();
-            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             pose.popPose();
         }
     }
 
-    private static void drawRoundedBubble(Matrix4f matrix, float minX, float minY, float maxX, float maxY, float alpha) {
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        BufferBuilder buf = Tesselator.getInstance().getBuilder();
-        buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-        // Soft warm-brown border (slightly larger chamfered rounded rect)
-        int borderA = Math.round(225.0F * alpha);
-        addRoundedRectQuads(buf, matrix, minX - 1.0F, minY - 1.0F, maxX + 1.0F, maxY + 1.0F, 0.01F, 140, 102, 86, borderA);
-
-        // Soft cream-white interior
-        int fillA = Math.round(238.0F * alpha);
-        addRoundedRectQuads(buf, matrix, minX, minY, maxX, maxY, 0.0F, 252, 246, 234, fillA);
-
-        // Small speech bubble tail below bottom center
-        addQuad(buf, matrix, -3.5F, maxY, 3.5F, maxY + 2.5F, 0.01F, 140, 102, 86, borderA);
-        addQuad(buf, matrix, -2.5F, maxY - 0.5F, 2.5F, maxY + 2.0F, 0.0F, 252, 246, 234, fillA);
-        addQuad(buf, matrix, -1.5F, maxY + 2.0F, 1.5F, maxY + 4.0F, 0.01F, 140, 102, 86, borderA);
-        addQuad(buf, matrix, -0.8F, maxY + 1.5F, 0.8F, maxY + 3.2F, 0.0F, 252, 246, 234, fillA);
-
-        BufferUploader.drawWithShader(buf.end());
-    }
-
-    private static void addRoundedRectQuads(
-            BufferBuilder buf,
-            Matrix4f matrix,
+    private static void emitSolidQuad(
+            VertexConsumer consumer,
+            Matrix4f mat,
             float minX,
             float minY,
             float maxX,
@@ -167,17 +158,15 @@ public final class PlayerMaidEmojiRenderer {
             int b,
             int a
     ) {
-        float corner = 2.0F;
-        // Center horizontal band (full width, inset top & bottom by corner)
-        addQuad(buf, matrix, minX, minY + corner, maxX, maxY - corner, z, r, g, b, a);
-        // Top & bottom caps (inset left & right by corner)
-        addQuad(buf, matrix, minX + corner, minY, maxX - corner, minY + corner, z, r, g, b, a);
-        addQuad(buf, matrix, minX + corner, maxY - corner, maxX - corner, maxY, z, r, g, b, a);
+        consumer.vertex(mat, minX, maxY, z).color(r, g, b, a).uv2(LightTexture.FULL_BRIGHT).endVertex();
+        consumer.vertex(mat, maxX, maxY, z).color(r, g, b, a).uv2(LightTexture.FULL_BRIGHT).endVertex();
+        consumer.vertex(mat, maxX, minY, z).color(r, g, b, a).uv2(LightTexture.FULL_BRIGHT).endVertex();
+        consumer.vertex(mat, minX, minY, z).color(r, g, b, a).uv2(LightTexture.FULL_BRIGHT).endVertex();
     }
 
-    private static void addQuad(
-            BufferBuilder buf,
-            Matrix4f matrix,
+    private static void emitTexturedQuad(
+            VertexConsumer consumer,
+            Matrix4f mat,
             float minX,
             float minY,
             float maxX,
@@ -188,9 +177,9 @@ public final class PlayerMaidEmojiRenderer {
             int b,
             int a
     ) {
-        buf.vertex(matrix, minX, maxY, z).color(r, g, b, a).endVertex();
-        buf.vertex(matrix, maxX, maxY, z).color(r, g, b, a).endVertex();
-        buf.vertex(matrix, maxX, minY, z).color(r, g, b, a).endVertex();
-        buf.vertex(matrix, minX, minY, z).color(r, g, b, a).endVertex();
+        consumer.vertex(mat, minX, maxY, z).color(r, g, b, a).uv(0.0F, 1.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
+        consumer.vertex(mat, maxX, maxY, z).color(r, g, b, a).uv(1.0F, 1.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
+        consumer.vertex(mat, maxX, minY, z).color(r, g, b, a).uv(1.0F, 0.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
+        consumer.vertex(mat, minX, minY, z).color(r, g, b, a).uv(0.0F, 0.0F).uv2(LightTexture.FULL_BRIGHT).endVertex();
     }
 }

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "minecraft:writable_book"
+    },
+    {
+      "item": "minecraft:cake"
+    }
+  ],
+  "result": {
+    "id": "companion_contract:teatime_diary",
+    "count": 1
+  }
+}

@@ -4,6 +4,8 @@ import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.item.bauble.BaubleManager;
 import com.playermaid.capability.MaidBaubleData;
 import com.playermaid.capability.PlayerMaidCapability;
+import com.playermaid.favorability.FavorabilityManager;
+import com.playermaid.item.ModItems;
 import com.playermaid.relation.MaidRelationManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.Container;
@@ -15,17 +17,23 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Container menu for managing a player maid's 9-slot Touhou Little Maid bauble inventory.
- * When opened by a non-self-contracted player maid themselves, Mute Bauble and Wireless IO are permission-locked.
+ * Container menu for managing a player maid's 30-slot (5x6) Touhou Little Maid bauble inventory,
+ * unlocked progressively by favorability level (12 / 18 / 24 / 30).
+ * When opened by a non-self-contracted player maid themselves, Mute Bauble and Wireless IO remain locked.
  */
 public class PlayerMaidBaubleMenu extends AbstractPlayerMaidMenu {
 
-    public static final int BAUBLE_START = 0;
-    public static final int BAUBLE_END = MaidBaubleData.SLOT_COUNT; // 9 (exclusive)
+    public static final int GRID_COLS = 6;
+    public static final int GRID_ROWS = 5;
+    public static final int GRID_X = 114;
+    public static final int GRID_Y = 56;
 
-    public static final int MASTER_INV_START = BAUBLE_END; // 9
-    public static final int MASTER_MAIN_END = MASTER_INV_START + 27; // 36
-    public static final int MASTER_INV_END = MASTER_INV_START + 36;  // 45
+    public static final int BAUBLE_START = 0;
+    public static final int BAUBLE_END = MaidBaubleData.SLOT_COUNT; // 30 (exclusive)
+
+    public static final int MASTER_INV_START = BAUBLE_END; // 30
+    public static final int MASTER_MAIN_END = MASTER_INV_START + 27; // 57
+    public static final int MASTER_INV_END = MASTER_INV_START + 36;  // 66
 
     private final boolean selfOpened;
 
@@ -65,11 +73,11 @@ public class PlayerMaidBaubleMenu extends AbstractPlayerMaidMenu {
                 ? PlayerMaidCapability.getBaubles(maidPlayer).asContainer()
                 : new SimpleContainer(MaidBaubleData.SLOT_COUNT);
 
-        // 0..8: 3x3 centered bauble grid inside the right upper panel (x: 80..255, y: 28..164)
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 3; col++) {
-                int slotIndex = row * 3 + col;
-                this.addSlot(new Slot(baubleContainer, slotIndex, 142 + col * 18, 72 + row * 18) {
+        // 0..29: 5x6 centered bauble grid inside the right upper panel (x: 114..222, y: 56..146)
+        for (int row = 0; row < GRID_ROWS; row++) {
+            for (int col = 0; col < GRID_COLS; col++) {
+                final int slotIndex = row * GRID_COLS + col;
+                this.addSlot(new Slot(baubleContainer, slotIndex, GRID_X + col * 18, GRID_Y + row * 18) {
                     @Override
                     public int getMaxStackSize() {
                         return 1;
@@ -82,7 +90,10 @@ public class PlayerMaidBaubleMenu extends AbstractPlayerMaidMenu {
 
                     @Override
                     public boolean mayPlace(ItemStack stack) {
-                        if (stack.isEmpty() || BaubleManager.getBauble(stack) == null) {
+                        if (slotIndex >= PlayerMaidBaubleMenu.this.getUnlockedSlotCount()) {
+                            return false;
+                        }
+                        if (stack.isEmpty() || !isAllowedBauble(stack)) {
                             return false;
                         }
                         if (PlayerMaidBaubleMenu.this.isMasterBaubleLocked() && isMasterLockedBauble(stack)) {
@@ -102,8 +113,12 @@ public class PlayerMaidBaubleMenu extends AbstractPlayerMaidMenu {
             }
         }
 
-        // 9..44: Viewer's 36-slot inventory
+        // 30..65: Viewer's 36-slot inventory
         this.addMasterInventorySlots(viewerInventory);
+    }
+
+    public int getUnlockedSlotCount() {
+        return FavorabilityManager.getUnlockedBaubleSlots(this.getMaidFavorability());
     }
 
     public boolean isSelfOpened() {
@@ -112,10 +127,15 @@ public class PlayerMaidBaubleMenu extends AbstractPlayerMaidMenu {
 
     /**
      * Self-opened regular player maids cannot equip/remove Mute Bauble or Wireless IO,
-     * whereas self-contracted players are their own master and have full access to all 9 slots.
+     * whereas self-contracted players are their own master and have full access to all unlocked slots.
      */
     public boolean isMasterBaubleLocked() {
         return this.selfOpened && !this.isSelfContract();
+    }
+
+    public static boolean isAllowedBauble(ItemStack stack) {
+        return !stack.isEmpty()
+                && (BaubleManager.getBauble(stack) != null || stack.is(ModItems.TEATIME_DIARY.get()));
     }
 
     public static boolean isMasterLockedBauble(ItemStack stack) {
@@ -148,8 +168,9 @@ public class PlayerMaidBaubleMenu extends AbstractPlayerMaidMenu {
             }
         } else {
             boolean moved = false;
-            if (BaubleManager.getBauble(stackInSlot) != null) {
-                if (this.moveItemStackTo(stackInSlot, BAUBLE_START, BAUBLE_END, false)) {
+            int unlockedEnd = Math.min(BAUBLE_END, this.getUnlockedSlotCount());
+            if (unlockedEnd > BAUBLE_START && isAllowedBauble(stackInSlot)) {
+                if (this.moveItemStackTo(stackInSlot, BAUBLE_START, unlockedEnd, false)) {
                     moved = true;
                 }
             }

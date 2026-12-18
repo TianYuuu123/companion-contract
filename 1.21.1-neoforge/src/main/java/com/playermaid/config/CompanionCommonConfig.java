@@ -21,11 +21,21 @@ public final class CompanionCommonConfig {
     private static final class ConfigData {
         boolean treatPlayerMaidAsOwnable = true;
         boolean treatSelfContractAsOwnable = true;
+        boolean keepFavorabilityOnRelease = true;
+        boolean diaryDefaultUseAi = false;
+        String diaryAiSiteId = "";
+        String diaryAiModel = "";
+        String diaryAiStylePrompt = "";
     }
 
     private static volatile boolean loaded = false;
     private static volatile boolean treatPlayerMaidAsOwnable = true;
     private static volatile boolean treatSelfContractAsOwnable = true;
+    private static volatile boolean keepFavorabilityOnRelease = true;
+    private static volatile boolean diaryDefaultUseAi = false;
+    private static volatile String diaryAiSiteId = "";
+    private static volatile String diaryAiModel = "";
+    private static volatile String diaryAiStylePrompt = "";
 
     private CompanionCommonConfig() {
     }
@@ -54,11 +64,21 @@ public final class CompanionCommonConfig {
                 if (data != null) {
                     treatPlayerMaidAsOwnable = data.treatPlayerMaidAsOwnable;
                     treatSelfContractAsOwnable = data.treatSelfContractAsOwnable;
+                    keepFavorabilityOnRelease = data.keepFavorabilityOnRelease;
+                    diaryDefaultUseAi = data.diaryDefaultUseAi;
+                    diaryAiSiteId = data.diaryAiSiteId == null ? "" : data.diaryAiSiteId.trim();
+                    diaryAiModel = data.diaryAiModel == null ? "" : data.diaryAiModel.trim();
+                    diaryAiStylePrompt = data.diaryAiStylePrompt == null ? "" : data.diaryAiStylePrompt.trim();
                 }
             } catch (Exception e) {
                 PlayerMaidMod.LOGGER.warn("Failed to load {}, falling back to defaults: {}", CONFIG_FILE_NAME, e.getMessage());
                 treatPlayerMaidAsOwnable = true;
                 treatSelfContractAsOwnable = true;
+                keepFavorabilityOnRelease = true;
+                diaryDefaultUseAi = false;
+                diaryAiSiteId = "";
+                diaryAiModel = "";
+                diaryAiStylePrompt = "";
             }
         }
     }
@@ -73,6 +93,11 @@ public final class CompanionCommonConfig {
             ConfigData data = new ConfigData();
             data.treatPlayerMaidAsOwnable = treatPlayerMaidAsOwnable;
             data.treatSelfContractAsOwnable = treatSelfContractAsOwnable;
+            data.keepFavorabilityOnRelease = keepFavorabilityOnRelease;
+            data.diaryDefaultUseAi = diaryDefaultUseAi;
+            data.diaryAiSiteId = diaryAiSiteId;
+            data.diaryAiModel = diaryAiModel;
+            data.diaryAiStylePrompt = diaryAiStylePrompt;
             Files.writeString(path, GSON.toJson(data), StandardCharsets.UTF_8);
         } catch (Exception e) {
             PlayerMaidMod.LOGGER.warn("Failed to save {}: {}", CONFIG_FILE_NAME, e.getMessage());
@@ -87,5 +112,30 @@ public final class CompanionCommonConfig {
     public static boolean isTreatSelfContractAsOwnable() {
         loadIfNeeded();
         return treatSelfContractAsOwnable;
+    }
+
+    public static boolean isKeepFavorabilityOnRelease() {
+        loadIfNeeded();
+        return keepFavorabilityOnRelease;
+    }
+
+    public static boolean isDiaryDefaultUseAi() {
+        loadIfNeeded();
+        return diaryDefaultUseAi;
+    }
+
+    public static String getDiaryAiSiteId() {
+        loadIfNeeded();
+        return diaryAiSiteId;
+    }
+
+    public static String getDiaryAiModel() {
+        loadIfNeeded();
+        return diaryAiModel;
+    }
+
+    public static String getDiaryAiStylePrompt() {
+        loadIfNeeded();
+        return diaryAiStylePrompt;
     }
 }

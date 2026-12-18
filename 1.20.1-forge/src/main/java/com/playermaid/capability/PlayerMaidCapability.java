@@ -1,9 +1,11 @@
 package com.playermaid.capability;
 
 import com.playermaid.PlayerMaidMod;
+import com.playermaid.favorability.FavorabilityManager;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.common.capabilities.Capability;
@@ -129,6 +131,9 @@ public final class PlayerMaidCapability {
                 );
             } finally {
                 original.invalidateCaps();
+            }
+            if (clone instanceof ServerPlayer serverClone) {
+                FavorabilityManager.applyAttributes(serverClone);
             }
         }
     }

@@ -16,20 +16,37 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Exposes contracted player maids (and Water Mirror self-contracted players) as vanilla
  * {@link OwnableEntity} summons so third-party summon/pet accessories and ally checks work natively.
  * <p>
- * Includes a hurt re-entrancy guard ({@code companionContract$hurtDepth}) so damage-redirection
- * accessories cannot cause infinite self-recursion ({@link StackOverflowError}) during self-contract.
+ * Includes a hurt re-entrancy guard ({@code companionContract$hurtDepth}) and two-stage self-loop
+ * circuit breakers so damage-redirection accessories and third-party recursive/iterative
+ * {@code OwnableEntity#getOwner()} tracers cannot trigger {@link StackOverflowError} or infinite
+ * loops when {@code owner == self} under Water Mirror Self-Contract.
  */
 @Mixin(Player.class)
 public abstract class PlayerOwnableMixin extends LivingEntity implements OwnableEntity {
 
     @Unique
+    private static final StackWalker COMPANION_CONTRACT$STACK_WALKER = StackWalker.getInstance();
+
+    @Unique
+    private static final int COMPANION_CONTRACT$SELF_OWNER_TICK_BURST_LIMIT = 256;
+
+    @Unique
     private int companionContract$hurtDepth = 0;
+
+    @Unique
+    private int companionContract$selfOwnerLastTick = Integer.MIN_VALUE;
+
+    @Unique
+    private int companionContract$selfOwnerTickBurst = 0;
 
     protected PlayerOwnableMixin(EntityType<? extends LivingEntity> entityType, Level level) {
         super(entityType, level);
@@ -54,10 +71,24 @@ public abstract class PlayerOwnableMixin extends LivingEntity implements Ownable
             return null;
         }
         if (relation.isSelfContract(self)) {
-            if (CompanionCommonConfig.isTreatSelfContractAsOwnable() && this.companionContract$hurtDepth < 2) {
-                return self.getUUID();
+            if (!CompanionCommonConfig.isTreatSelfContractAsOwnable() || this.companionContract$hurtDepth >= 2) {
+                return null;
             }
-            return null;
+            int curTick = self.tickCount;
+            if (curTick != this.companionContract$selfOwnerLastTick) {
+                this.companionContract$selfOwnerLastTick = curTick;
+                this.companionContract$selfOwnerTickBurst = 0;
+            }
+            int burst = ++this.companionContract$selfOwnerTickBurst;
+            if (burst > COMPANION_CONTRACT$SELF_OWNER_TICK_BURST_LIMIT) {
+                // Breaks iterative `while (e.getOwner() != null) e = e.getOwner()` loops within <0.05ms
+                return null;
+            }
+            if (burst >= 2 && companionContract$isRecursiveOwnerTrace()) {
+                // Breaks recursive owner-tracing methods (e.g. SomeOwner / getTrueFaction) cleanly at depth 2
+                return null;
+            }
+            return self.getUUID();
         }
         return CompanionCommonConfig.isTreatPlayerMaidAsOwnable()
                 ? relation.masterUuid().orElse(null)
@@ -76,5 +107,35 @@ public abstract class PlayerOwnableMixin extends LivingEntity implements Ownable
             return self;
         }
         return self.level().getPlayerByUUID(ownerUuid);
+    }
+
+    @Unique
+    private static boolean companionContract$isRecursiveOwnerTrace() {
+        return COMPANION_CONTRACT$STACK_WALKER.walk(frames -> {
+            Set<String> seen = new HashSet<>(16);
+            Iterator<StackWalker.StackFrame> it = frames.skip(1).limit(24).iterator();
+            while (it.hasNext()) {
+                StackWalker.StackFrame frame = it.next();
+                String className = frame.getClassName();
+                if (className.startsWith("net.minecraftforge.eventbus.")
+                        || className.startsWith("net.neoforged.bus.")
+                        || className.startsWith("net.minecraft.server.MinecraftServer")
+                        || className.startsWith("net.minecraft.server.level.ServerLevel")
+                        || className.startsWith("net.minecraft.client.Minecraft")) {
+                    return false;
+                }
+                if (className.startsWith("java.")
+                        || className.startsWith("jdk.")
+                        || className.startsWith("sun.")
+                        || className.startsWith("org.spongepowered.")
+                        || className.startsWith("cpw.mods.")) {
+                    continue;
+                }
+                if (!seen.add(className + "#" + frame.getMethodName())) {
+                    return true;
+                }
+            }
+            return false;
+        });
     }
 }

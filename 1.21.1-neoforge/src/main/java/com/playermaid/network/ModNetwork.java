@@ -130,5 +130,23 @@ public final class ModNetwork {
                 SyncMaidEmojiPayload.STREAM_CODEC,
                 SyncMaidEmojiPayload::handleClient
         );
+
+        registrar.playToServer(
+                RequestOpenDiaryPayload.TYPE,
+                RequestOpenDiaryPayload.STREAM_CODEC,
+                RequestOpenDiaryPayload::handleServer
+        );
+
+        registrar.playToClient(
+                OpenMaidDiaryPayload.TYPE,
+                OpenMaidDiaryPayload.STREAM_CODEC,
+                OpenMaidDiaryPayload::handleClient
+        );
+
+        registrar.playToServer(
+                DiaryActionPayload.TYPE,
+                DiaryActionPayload.STREAM_CODEC,
+                DiaryActionPayload::handleServer
+        );
     }
 }

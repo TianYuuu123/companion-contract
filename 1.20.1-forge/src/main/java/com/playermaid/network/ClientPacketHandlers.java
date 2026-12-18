@@ -8,6 +8,7 @@ import com.playermaid.client.gui.BoardGameInviteScreen;
 import com.playermaid.client.gui.CChessGameScreen;
 import com.playermaid.client.gui.ContractRequestScreen;
 import com.playermaid.client.gui.GomokuGameScreen;
+import com.playermaid.client.gui.MaidDiaryScreen;
 import com.playermaid.client.gui.MaidRosterScreen;
 import com.playermaid.client.gui.WChessGameScreen;
 import com.playermaid.client.render.PlayerMaidEmojiRenderer;
@@ -172,5 +173,15 @@ public final class ClientPacketHandlers {
                 packet.emojiTexture(),
                 packet.durationTicks()
         );
+    }
+
+    public static void handleOpenMaidDiary(OpenMaidDiaryPacket packet) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof MaidDiaryScreen diaryScreen && diaryScreen.isForMaid(packet.maidUuid())) {
+            diaryScreen.refreshData(packet);
+        } else {
+            net.minecraft.client.gui.screens.Screen parent = mc.screen instanceof MaidRosterScreen ? mc.screen : null;
+            mc.setScreen(new MaidDiaryScreen(packet, parent));
+        }
     }
 }

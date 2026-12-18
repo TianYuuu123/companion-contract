@@ -209,6 +209,33 @@ public final class ModNetwork {
                 SyncMaidEmojiPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT)
         );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                RequestOpenDiaryPacket.class,
+                RequestOpenDiaryPacket::encode,
+                RequestOpenDiaryPacket::decode,
+                RequestOpenDiaryPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                OpenMaidDiaryPacket.class,
+                OpenMaidDiaryPacket::encode,
+                OpenMaidDiaryPacket::decode,
+                OpenMaidDiaryPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                DiaryActionPacket.class,
+                DiaryActionPacket::encode,
+                DiaryActionPacket::decode,
+                DiaryActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
     }
 
     public static void sendToServer(Object packet) {

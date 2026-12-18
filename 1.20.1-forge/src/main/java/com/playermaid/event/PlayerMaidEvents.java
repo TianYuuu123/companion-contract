@@ -6,6 +6,8 @@ import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.playermaid.bauble.PlayerMaidBaubleHandler;
 import com.playermaid.capability.MaidRelationData;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
+import com.playermaid.diary.DiaryManager;
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.game.BoardGameSessionManager;
 import com.playermaid.item.ModItems;
 import com.playermaid.item.TlmToolCompat;
@@ -19,15 +21,19 @@ import com.playermaid.relation.SelfContractRitualManager;
 import com.playermaid.task.PlayerMaidTaskExecutor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -40,7 +46,9 @@ import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.entity.player.PlayerWakeUpEvent;
 import net.minecraftforge.event.entity.player.SleepingLocationCheckEvent;
+import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -186,6 +194,30 @@ public final class PlayerMaidEvents {
             return;
         }
 
+        // 3a. Touhou Little Maid native favorability tools (Add / Reduce / Full)
+        if (isFavorabilityTool(held)) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.sidedSuccess(level.isClientSide()));
+            if (!level.isClientSide()
+                    && actor instanceof ServerPlayer master
+                    && targetPlayer instanceof ServerPlayer maid) {
+                applyFavorabilityTool(master, maid, held);
+            }
+            return;
+        }
+
+        // 3b. Master sneak + right-click with edible food -> feed player maid and trigger FEED favorability
+        if (actor.isShiftKeyDown() && !held.isEmpty() && held.isEdible()) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.sidedSuccess(level.isClientSide()));
+            if (!level.isClientSide()
+                    && actor instanceof ServerPlayer master
+                    && targetPlayer instanceof ServerPlayer maid) {
+                handleMasterFeedMaid(master, maid, held);
+            }
+            return;
+        }
+
         // 4. Direct or superior master right-clicking their maid -> open PlayerMaidMenu
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.sidedSuccess(level.isClientSide()));
@@ -215,6 +247,17 @@ public final class PlayerMaidEvents {
         }
         Player player = event.getEntity();
         ItemStack stack = event.getItemStack();
+
+        // Native TLM favorability tools used in air by a Water Mirror self-contracted player
+        if (isFavorabilityTool(stack) && MaidRelationManager.isSelfContract(player)) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.sidedSuccess(event.getLevel().isClientSide()));
+            if (!event.getLevel().isClientSide() && player instanceof ServerPlayer serverPlayer) {
+                applyFavorabilityTool(serverPlayer, serverPlayer, stack);
+            }
+            return;
+        }
+
         if (!TlmToolCompat.isSupportedGohei(stack)) {
             return;
         }
@@ -242,6 +285,117 @@ public final class PlayerMaidEvents {
         if (stack.is(InitItems.TRUMPET.get()) || stack.is(InitItems.SERVANT_BELL.get())) {
             TlmToolCompat.handleSummonRelease(master, stack, event.getDuration());
         }
+    }
+
+    @SubscribeEvent
+    public void onUseItemFinish(LivingEntityUseItemEvent.Finish event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        if (!MaidRelationManager.isSelfContract(player)) {
+            return;
+        }
+        ItemStack item = event.getItem();
+        if (!item.isEmpty() && item.isEdible()) {
+            FavorabilityManager.apply(player, FavorabilityManager.Source.FEED);
+        }
+    }
+
+    @SubscribeEvent
+    public void onPlayerWakeUp(PlayerWakeUpEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer maid)) {
+            return;
+        }
+        if (!maid.isAlive() || !MaidRelationManager.getRelation(maid).hasMaster()) {
+            return;
+        }
+        if (!event.wakeImmediately() || maid.getSleepTimer() >= 60) {
+            FavorabilityManager.apply(maid, FavorabilityManager.Source.SLEEP);
+            DiaryManager.onMaidSleptInBed(maid);
+        }
+    }
+
+    private static boolean isFavorabilityTool(ItemStack stack) {
+        return !stack.isEmpty() && (stack.is(InitItems.FAVORABILITY_TOOL_ADD.get())
+                || stack.is(InitItems.FAVORABILITY_TOOL_REDUCE.get())
+                || stack.is(InitItems.FAVORABILITY_TOOL_FULL.get()));
+    }
+
+    private static void applyFavorabilityTool(ServerPlayer actor, ServerPlayer maid, ItemStack tool) {
+        int amount = actor.isShiftKeyDown() ? 1 : 64;
+        int updated;
+        if (tool.is(InitItems.FAVORABILITY_TOOL_FULL.get())) {
+            updated = FavorabilityManager.setFavorability(maid, FavorabilityManager.MAX_FAVORABILITY);
+        } else if (tool.is(InitItems.FAVORABILITY_TOOL_ADD.get())) {
+            updated = FavorabilityManager.addFavorability(maid, amount);
+        } else {
+            updated = FavorabilityManager.addFavorability(maid, -amount);
+        }
+        int level = FavorabilityManager.getLevel(updated);
+        maid.serverLevel().playSound(
+                null,
+                maid.getX(), maid.getY(), maid.getZ(),
+                SoundEvents.PLAYER_LEVELUP,
+                SoundSource.PLAYERS,
+                0.7F,
+                1.1F
+        );
+        actor.displayClientMessage(
+                Component.translatable(
+                        "message.companion_contract.favorability.tool_updated",
+                        maid.getDisplayName(),
+                        level,
+                        updated,
+                        FavorabilityManager.MAX_FAVORABILITY
+                ).withStyle(ChatFormatting.LIGHT_PURPLE),
+                true
+        );
+    }
+
+    private static void handleMasterFeedMaid(ServerPlayer master, ServerPlayer maid, ItemStack held) {
+        FoodProperties props = held.getFoodProperties(maid);
+        if (props == null) {
+            return;
+        }
+        Component foodName = held.getHoverName().copy();
+        ItemStack singleFood = held.copyWithCount(1);
+        ItemStack originalFoodRef = singleFood.copy();
+        ItemStack expectedRemainder = singleFood.getCraftingRemainingItem();
+
+        if (!master.getAbilities().instabuild) {
+            held.shrink(1);
+            master.getInventory().setChanged();
+            master.inventoryMenu.broadcastChanges();
+        }
+
+        ItemStack result = singleFood.finishUsingItem(maid.serverLevel(), maid);
+        if (!result.isEmpty() && !ItemStack.isSameItemSameTags(result, originalFoodRef)) {
+            if (!master.getInventory().add(result) || !result.isEmpty()) {
+                master.drop(result, false);
+            }
+            master.getInventory().setChanged();
+            master.inventoryMenu.broadcastChanges();
+        } else if (result.isEmpty() && !expectedRemainder.isEmpty() && !master.getAbilities().instabuild) {
+            ItemStack rem = expectedRemainder.copy();
+            if (!master.getInventory().add(rem) || !rem.isEmpty()) {
+                master.drop(rem, false);
+            }
+            master.getInventory().setChanged();
+            master.inventoryMenu.broadcastChanges();
+        }
+
+        FavorabilityManager.apply(maid, FavorabilityManager.Source.FEED);
+        DiaryManager.onMasterFedMaid(maid, foodName);
+        maid.serverLevel().sendParticles(
+                ParticleTypes.HEART,
+                maid.getX(), maid.getY() + 1.2D, maid.getZ(),
+                4, 0.35D, 0.35D, 0.35D, 0.04D
+        );
+        master.displayClientMessage(
+                Component.translatable("message.companion_contract.favorability.fed_maid", maid.getDisplayName(), foodName)
+                        .withStyle(ChatFormatting.GREEN),
+                true
+        );
     }
 
     @SubscribeEvent
@@ -366,6 +520,7 @@ public final class PlayerMaidEvents {
         int tickCount = server.getTickCount();
         PlayerMaidTaskExecutor.tickServer(server);
         SelfContractRitualManager.tickServer(server);
+        DiaryManager.tickServer(server);
         if (tickCount % 10 == 0) {
             syncMasterStatusToMaids(server);
         }
@@ -384,6 +539,49 @@ public final class PlayerMaidEvents {
         }
         recordRecentDeath(maid);
         syncMasterStatusForMaid(maid);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onLivingDeathFavorability(LivingDeathEvent event) {
+        if (event.isCanceled()) {
+            return;
+        }
+        if (event.getEntity() instanceof ServerPlayer maid
+                && !maid.isRemoved()
+                && !maid.isSpectator()
+                && MaidRelationManager.getRelation(maid).hasMaster()) {
+            FavorabilityManager.apply(maid, FavorabilityManager.Source.DEATH);
+            DiaryManager.onMaidDeath(maid, event.getSource());
+        }
+        if (event.getSource().getEntity() instanceof ServerPlayer killer
+                && killer != event.getEntity()
+                && MaidRelationManager.getRelation(killer).hasMaster()) {
+            DiaryManager.onMaidKillEntity(killer, event.getEntity(), event.getSource());
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (event.isCanceled()) {
+            return;
+        }
+        if (event.getPlayer() instanceof ServerPlayer maid) {
+            DiaryManager.onBlockBroken(maid, event.getState());
+        }
+    }
+
+    @SubscribeEvent
+    public void onItemPickup(PlayerEvent.ItemPickupEvent event) {
+        if (event.getEntity() instanceof ServerPlayer maid) {
+            DiaryManager.onRareItemObtainedDirect(maid, event.getStack());
+        }
+    }
+
+    @SubscribeEvent
+    public void onItemCrafted(PlayerEvent.ItemCraftedEvent event) {
+        if (event.getEntity() instanceof ServerPlayer maid) {
+            DiaryManager.onRareItemObtainedDirect(maid, event.getCrafting());
+        }
     }
 
     private static void recordRecentDeath(ServerPlayer maid) {
@@ -479,6 +677,7 @@ public final class PlayerMaidEvents {
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer serverPlayer) {
             MaidRelationManager.syncIndexOnLogin(serverPlayer);
+            DiaryManager.seedRareSnapshotOnLogin(serverPlayer);
         }
     }
 
@@ -489,11 +688,14 @@ public final class PlayerMaidEvents {
         PlayerMaidTaskExecutor.clearForPlayer(event.getEntity().getUUID());
         SelfContractRitualManager.clearForPlayer(event.getEntity().getUUID());
         SendMaidEmojiPacket.clearForPlayer(event.getEntity().getUUID());
+        FavorabilityManager.clearForPlayer(event.getEntity().getUUID());
+        DiaryManager.clearForPlayer(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
     public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer serverPlayer) {
+            FavorabilityManager.applyAttributes(serverPlayer);
             MaidRelationManager.syncToClients(serverPlayer);
             MaidSpellCompat.syncStateForPlayer(serverPlayer);
             if (MaidRelationManager.getRelation(serverPlayer).hasMaster()) {
@@ -505,6 +707,7 @@ public final class PlayerMaidEvents {
     @SubscribeEvent
     public void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer serverPlayer) {
+            FavorabilityManager.applyAttributes(serverPlayer);
             MaidRelationManager.syncToClients(serverPlayer);
             MaidSpellCompat.syncStateForPlayer(serverPlayer);
             if (MaidRelationManager.getRelation(serverPlayer).hasMaster()) {
@@ -528,6 +731,8 @@ public final class PlayerMaidEvents {
         PlayerMaidTaskExecutor.clearAll();
         SelfContractRitualManager.clearAll();
         SendMaidEmojiPacket.clearAll();
+        FavorabilityManager.clearRuntimeState();
+        DiaryManager.clearAll();
         RECENT_DEATHS.clear();
     }
 }

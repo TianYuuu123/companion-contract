@@ -4,10 +4,12 @@ import com.playermaid.PlayerMaidMod;
 import com.playermaid.attachment.MaidRangeMode;
 import com.playermaid.attachment.MaidRelationData;
 import com.playermaid.client.hud.PlayerMaidHudConfig;
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.network.MaidRosterEntry;
 import com.playermaid.network.MasterReleaseMaidPayload;
 import com.playermaid.network.OpenMaidRosterPayload;
 import com.playermaid.network.OpenRemoteMaidInventoryPayload;
+import com.playermaid.network.RequestOpenDiaryPayload;
 import com.playermaid.network.UpdateMaidRangePayload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -117,6 +119,7 @@ public class MaidRosterScreen extends Screen {
     private Button useCurrentPosBtn;
     private Button useSelectedPosBtn;
     private Button applyBtn;
+    private Button viewDiaryBtn;
     private Button hudSettingsBtn;
 
     // Right-page HUD settings widgets
@@ -271,11 +274,24 @@ public class MaidRosterScreen extends Screen {
         this.chatSuffixBox.setMaxLength(MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
         this.chatSuffixBox.setFilter(s -> !s.contains("\r") && !s.contains("\n"));
 
-        // Bottom side-by-side buttons aligned with quick-fill row (81 + 6 + 81 = 168)
+        // Bottom 3 equal-width buttons (54 + 3 + 54 + 3 + 54 = 168)
         this.applyBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.companion_contract.roster.apply"),
                 btn -> submitRangeUpdate()
-        ).bounds(rx, top + 201, 81, 18).build());
+        ).bounds(rx, top + 201, 54, 18).build());
+
+        this.viewDiaryBtn = this.addRenderableWidget(Button.builder(
+                Component.translatable("gui.companion_contract.roster.view_diary"),
+                btn -> {
+                    MaidRosterEntry entry = getSelectedEntry();
+                    if (entry != null && entry.isPlayerMaid()) {
+                        this.confirmReleaseUuid = null;
+                        PacketDistributor.sendToServer(
+                                new RequestOpenDiaryPayload(entry.maidUuid(), !entry.isSelfContract())
+                        );
+                    }
+                }
+        ).bounds(rx + 57, top + 201, 54, 18).build());
 
         this.hudSettingsBtn = this.addRenderableWidget(Button.builder(
                 Component.translatable("gui.companion_contract.roster.hud_settings_btn"),
@@ -285,7 +301,7 @@ public class MaidRosterScreen extends Screen {
                     this.feedbackMessage = null;
                     updateWidgetStates();
                 }
-        ).bounds(rx + 87, top + 201, 81, 18).build());
+        ).bounds(rx + 114, top + 201, 54, 18).build());
 
         // HUD settings sub-panel widgets (shown only when hudSettingsMode == true)
         this.hudToggleBtn = this.addRenderableWidget(Button.builder(
@@ -560,6 +576,9 @@ public class MaidRosterScreen extends Screen {
 
         this.applyBtn.visible = rangeView;
         this.applyBtn.active = canEditRange;
+
+        this.viewDiaryBtn.visible = rangeView;
+        this.viewDiaryBtn.active = canEditRange;
 
         this.hudSettingsBtn.visible = rangeView;
         this.hudSettingsBtn.active = rangeView;
@@ -902,21 +921,30 @@ public class MaidRosterScreen extends Screen {
                 int btnTextX = btnX + (RELEASE_BTN_W - this.font.width(btnLabel)) / 2;
                 guiGraphics.drawString(this.font, btnLabel, btnTextX, rowY + RELEASE_BTN_Y_OFFSET + 3, btnTextColor, false);
 
-                // Line 2: HP + Food (if player maid) + Distance
+                // Line 2: HP + Food (if player maid) + compact ♥Lv.X (if space allows) + Distance
                 String hpStr = formatHp(entry);
                 guiGraphics.drawString(this.font, hpStr, leftPageX + 16, rowY + 22, INK_MID, false);
 
+                int nextX = leftPageX + 16 + this.font.width(hpStr) + 5;
+                String distStr = formatDistance(entry).getString();
+                int distW = this.font.width(distStr);
+                int distX = leftPageX + LEFT_PAGE_W - distW - 4;
+
                 if (entry.isPlayerMaid()) {
-                    int foodIconX = leftPageX + 16 + this.font.width(hpStr) + 5;
-                    if (foodIconX + 34 < leftPageX + LEFT_PAGE_W - 26) {
+                    if (nextX + 34 < leftPageX + LEFT_PAGE_W - 26) {
                         String foodStr = entry.foodLevel() >= 0 ? (entry.foodLevel() + "/20") : "--";
-                        guiGraphics.drawString(this.font, foodStr, foodIconX + 11, rowY + 22, INK_MID, false);
+                        guiGraphics.drawString(this.font, foodStr, nextX + 11, rowY + 22, INK_MID, false);
+                        nextX += 11 + this.font.width(foodStr) + 5;
                     }
                 }
 
-                String distStr = formatDistance(entry).getString();
-                int distW = this.font.width(distStr);
-                guiGraphics.drawString(this.font, distStr, leftPageX + LEFT_PAGE_W - distW - 4, rowY + 22, INK_MUTED, false);
+                String favBadge = "♥Lv." + FavorabilityManager.getLevel(entry.favorability());
+                int favBadgeW = this.font.width(favBadge);
+                if (nextX + favBadgeW + 4 <= distX) {
+                    guiGraphics.drawString(this.font, favBadge, nextX, rowY + 22, 0xA83260, false);
+                }
+
+                guiGraphics.drawString(this.font, distStr, distX, rowY + 22, INK_MUTED, false);
             }
         }
 
@@ -1155,6 +1183,13 @@ public class MaidRosterScreen extends Screen {
                     lines.add(Component.translatable("gui.companion_contract.roster.tooltip.food", food));
                 }
                 lines.add(Component.translatable("gui.companion_contract.roster.tooltip.distance", formatDistance(entry)));
+                int favPoints = entry.favorability();
+                lines.add(Component.translatable(
+                        "gui.companion_contract.roster.tooltip.favorability",
+                        FavorabilityManager.getLevel(favPoints),
+                        favPoints,
+                        FavorabilityManager.MAX_FAVORABILITY
+                ));
                 if (entry.isPlayerMaid()) {
                     Component modeText = entry.rangeMode() == MaidRangeMode.NONE
                             ? Component.translatable(entry.rangeMode().getTranslationKey())

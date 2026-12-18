@@ -10,6 +10,8 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.tileentity.TileEntityCChess;
 import com.github.tartaricacid.touhoulittlemaid.tileentity.TileEntityGomoku;
 import com.github.tartaricacid.touhoulittlemaid.tileentity.TileEntityWChess;
+import com.playermaid.diary.DiaryManager;
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.network.BoardGameActionPayload;
 import com.playermaid.network.OpenBoardGameInvitePayload;
 import com.playermaid.network.SyncBoardGamePayload;
@@ -348,6 +350,7 @@ public final class BoardGameSessionManager {
             return;
         }
 
+        BoardGameStatus previousStatus = session.status;
         boolean moved = switch (session.type) {
             case GOMOKU -> applyGomokuMove(level, session, to);
             case CCHESS -> applyCChessMove(level, session, from, to);
@@ -356,8 +359,30 @@ public final class BoardGameSessionManager {
 
         if (moved) {
             level.playSound(null, centerPos, SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 0.7F, 1.1F);
+            if (previousStatus == BoardGameStatus.PLAYING && session.status != BoardGameStatus.PLAYING) {
+                awardBoardGameFavorability(server, session);
+            }
             broadcastSync(server, level, session, false);
         }
+    }
+
+    private static void awardBoardGameFavorability(MinecraftServer server, GameSession session) {
+        ServerPlayer maidPlayer = server.getPlayerList().getPlayer(session.secondPlayerUuid);
+        if (maidPlayer == null || !maidPlayer.isAlive()) {
+            return;
+        }
+        FavorabilityManager.Source source;
+        if (session.status == BoardGameStatus.SECOND_WIN) {
+            source = switch (session.type) {
+                case GOMOKU -> FavorabilityManager.Source.GOMOKU_WIN;
+                case CCHESS -> FavorabilityManager.Source.CCHESS_WIN;
+                case WCHESS -> FavorabilityManager.Source.WCHESS_WIN;
+            };
+        } else {
+            source = FavorabilityManager.Source.BOARD_GAME_COMPANION;
+        }
+        FavorabilityManager.apply(maidPlayer, source);
+        DiaryManager.onBoardGameEnded(maidPlayer, session.type, session.status);
     }
 
     public static void handleAction(

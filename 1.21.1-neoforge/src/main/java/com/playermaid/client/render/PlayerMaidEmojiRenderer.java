@@ -11,8 +11,6 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import org.joml.Matrix4f;
 
 import java.util.Map;
@@ -20,9 +18,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Renders overhead Touhou Little Maid emoji bubbles above muted player maids.
- * Uses vanilla MultiBufferSource RenderTypes (no raw RenderSystem state mutations)
- * for full shader and mod compatibility.
+ * Renders overhead Touhou Little Maid emoji bubbles above contracted player maids.
+ * Invoked from {@code EntityRenderDispatcherMixin} so it works with both vanilla player models
+ * and model-replacement mods (such as Yes Steve Model). Uses vanilla MultiBufferSource RenderTypes
+ * (no raw RenderSystem state mutations) for full shader and mod compatibility.
  */
 public final class PlayerMaidEmojiRenderer {
 
@@ -34,6 +33,9 @@ public final class PlayerMaidEmojiRenderer {
     }
 
     private static final Map<UUID, ActiveEmoji> ACTIVE_EMOJIS = new ConcurrentHashMap<>();
+
+    private PlayerMaidEmojiRenderer() {
+    }
 
     public static void showEmoji(SyncMaidEmojiPayload payload) {
         Minecraft mc = Minecraft.getInstance();
@@ -53,9 +55,15 @@ public final class PlayerMaidEmojiRenderer {
         ACTIVE_EMOJIS.clear();
     }
 
-    @SubscribeEvent
-    public void onRenderPlayerPost(RenderPlayerEvent.Post event) {
-        Player player = event.getEntity();
+    public static void renderForPlayer(
+            Player player,
+            float partialTick,
+            PoseStack poseStack,
+            MultiBufferSource bufferSource
+    ) {
+        if (player == null || player.isInvisible() || player.isSpectator()) {
+            return;
+        }
         ActiveEmoji active = ACTIVE_EMOJIS.get(player.getUUID());
         if (active == null) {
             return;
@@ -67,7 +75,7 @@ public final class PlayerMaidEmojiRenderer {
             return;
         }
 
-        float elapsed = (level.getGameTime() - active.startGameTime()) + event.getPartialTick();
+        float elapsed = (level.getGameTime() - active.startGameTime()) + partialTick;
         if (elapsed < 0.0F) {
             elapsed = 0.0F;
         }
@@ -99,9 +107,6 @@ public final class PlayerMaidEmojiRenderer {
         if (alphaInt <= 4) {
             return;
         }
-
-        PoseStack poseStack = event.getPoseStack();
-        MultiBufferSource bufferSource = event.getMultiBufferSource();
 
         poseStack.pushPose();
         try {

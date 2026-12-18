@@ -42,7 +42,7 @@ repositories {
 }
 
 base {
-    archivesName = 'TouhouLittleMaid-CompanionContract'
+    archivesName = 'TouhouLittleMaid-CompanionContract-1.21.1'
 }
 
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
@@ -133,6 +133,7 @@ dependencies {
     compileOnly files("libs/touhou_little_maid_spell-1.21.1-1.9.2-neoforge.jar")
     localRuntime files("libs/touhou_little_maid_spell-1.21.1-1.9.2-neoforge.jar")
     compileOnly files("libs/relics-1.21.1-0.12.13.jar")
+    compileOnly files("libs/Jade-1.21.1-NeoForge-15.11.0.jar")
 
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime

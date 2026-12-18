@@ -24,6 +24,7 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.FORCED_CONTRACT.get());
                         output.accept(ModItems.RELEASE_CONTRACT.get());
                         output.accept(ModItems.MAID_ROSTER.get());
+                        output.accept(ModItems.TEATIME_DIARY.get());
                     })
                     .build()
     );

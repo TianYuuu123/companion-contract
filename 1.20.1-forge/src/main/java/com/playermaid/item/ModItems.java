@@ -27,6 +27,11 @@ public final class ModItems {
             () -> new MaidRosterItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON))
     );
 
+    public static final RegistryObject<TeatimeDiaryItem> TEATIME_DIARY = ITEMS.register(
+            "teatime_diary",
+            () -> new TeatimeDiaryItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON))
+    );
+
     private ModItems() {
     }
 }

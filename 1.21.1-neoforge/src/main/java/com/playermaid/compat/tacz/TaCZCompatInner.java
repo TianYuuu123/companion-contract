@@ -1,6 +1,7 @@
 package com.playermaid.compat.tacz;
 
 import com.playermaid.attachment.MaidRelationData;
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTaskExecutor;
 import com.tacz.guns.api.TimelessAPI;
@@ -108,8 +109,10 @@ final class TaCZCompatInner {
         }
 
         // 2. Hostile target search with strict block-occlusion raycast to target head
-        UUID masterUuid = MaidRelationManager.getRelation(maid).masterUuid().orElse(null);
-        double searchRange = computeSearchRange(gun, mainHand);
+        MaidRelationData relation = MaidRelationManager.getRelation(maid);
+        UUID masterUuid = relation.masterUuid().orElse(null);
+        double searchRange = computeSearchRange(gun, mainHand)
+                + FavorabilityManager.getAttackDistancePlus(relation.favorability());
         LivingEntity target = findNearestHostileForGun(maid, masterUuid, master, searchRange);
         if (target == null) {
             if (operator.getSynIsAiming()) {

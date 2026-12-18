@@ -1,6 +1,7 @@
 package com.playermaid.menu;
 
 import com.playermaid.compat.maidspell.MaidSpellCompat;
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTask;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -31,7 +32,8 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
     private static final int DATA_FOOD_LEVEL = 2;
     private static final int DATA_ARMOR_VALUE = 3;
     private static final int DATA_TASK_ORDINAL = 4;
-    private static final int DATA_COUNT = 5;
+    private static final int DATA_FAVORABILITY = 5;
+    private static final int DATA_COUNT = 6;
 
     public record ExtraMenuData(int entityId, String maidName, String masterName, boolean selfContract) {
     }
@@ -91,6 +93,7 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
                         case DATA_FOOD_LEVEL -> maidPlayer.getFoodData().getFoodLevel();
                         case DATA_ARMOR_VALUE -> maidPlayer.getArmorValue();
                         case DATA_TASK_ORDINAL -> MaidRelationManager.getRelation(maidPlayer).task().ordinal();
+                        case DATA_FAVORABILITY -> MaidRelationManager.getRelation(maidPlayer).favorability();
                         default -> 0;
                     };
                 }
@@ -113,6 +116,7 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
                 this.syncedStats.set(DATA_FOOD_LEVEL, maidPlayer.getFoodData().getFoodLevel());
                 this.syncedStats.set(DATA_ARMOR_VALUE, maidPlayer.getArmorValue());
                 this.syncedStats.set(DATA_TASK_ORDINAL, MaidRelationManager.getRelation(maidPlayer).task().ordinal());
+                this.syncedStats.set(DATA_FAVORABILITY, MaidRelationManager.getRelation(maidPlayer).favorability());
             }
         }
         this.addDataSlots(this.syncedStats);
@@ -203,6 +207,17 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
 
     public int getMaidArmorValue() {
         return this.syncedStats.get(DATA_ARMOR_VALUE);
+    }
+
+    public int getMaidFavorability() {
+        if (this.maidPlayer != null && !this.maidPlayer.level().isClientSide()) {
+            return MaidRelationManager.getRelation(this.maidPlayer).favorability();
+        }
+        return this.syncedStats.get(DATA_FAVORABILITY);
+    }
+
+    public int getMaidFavorabilityLevel() {
+        return FavorabilityManager.getLevel(this.getMaidFavorability());
     }
 
     @Override

@@ -1,10 +1,13 @@
 package com.playermaid.client.gui;
 
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.menu.AbstractPlayerMaidMenu;
+import com.playermaid.menu.PlayerMaidBaubleMenu;
 import com.playermaid.network.ModNetwork;
 import com.playermaid.network.SetMaidTaskPacket;
 import com.playermaid.network.SwitchMaidTabPacket;
 import com.playermaid.task.PlayerMaidTask;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -506,6 +509,31 @@ public abstract class AbstractPlayerMaidScreen<T extends AbstractPlayerMaidMenu>
                     Component.translatable("gui.companion_contract.task.current", currentName),
                     tip
             ), mouseX, mouseY);
+            return;
+        }
+
+        // Favorability tooltip when hovering 3D preview / name area
+        if (relX >= 6 && relX <= 72 && relY >= 12 && relY <= 119) {
+            int fav = this.menu.getMaidFavorability();
+            int level = FavorabilityManager.getLevel(fav);
+            int remaining = FavorabilityManager.getRemainingToNextLevel(fav);
+            int unlocked = FavorabilityManager.getUnlockedBaubleSlots(fav);
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.translatable(
+                    "gui.companion_contract.tooltip.favorability",
+                    level,
+                    fav,
+                    FavorabilityManager.MAX_FAVORABILITY
+            ).withStyle(ChatFormatting.LIGHT_PURPLE));
+            lines.add(remaining > 0
+                    ? Component.translatable("gui.companion_contract.tooltip.favorability_next", remaining).withStyle(ChatFormatting.GRAY)
+                    : Component.translatable("gui.companion_contract.tooltip.favorability_max").withStyle(ChatFormatting.GOLD));
+            lines.add(Component.translatable(
+                    "gui.companion_contract.tooltip.bauble_slots",
+                    unlocked,
+                    PlayerMaidBaubleMenu.BAUBLE_END
+            ).withStyle(ChatFormatting.AQUA));
+            guiGraphics.renderComponentTooltip(this.font, lines, mouseX, mouseY);
             return;
         }
 

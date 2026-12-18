@@ -27,7 +27,8 @@ public record MaidRelationData(
         BlockPos anchorPos,
         ResourceLocation anchorDimension,
         PlayerMaidTask task,
-        String chatSuffix
+        String chatSuffix,
+        int favorability
 ) {
 
     public static final int DEFAULT_RANGE_RADIUS = 32;
@@ -37,6 +38,8 @@ public record MaidRelationData(
     public static final ResourceLocation DEFAULT_ANCHOR_DIMENSION = Level.OVERWORLD.location();
     public static final String DEFAULT_CHAT_SUFFIX = "喵";
     public static final int MAX_CHAT_SUFFIX_LENGTH = 16;
+    public static final int MIN_FAVORABILITY = 0;
+    public static final int MAX_FAVORABILITY = 384;
 
     public static final MaidRelationData EMPTY = new MaidRelationData(
             Optional.empty(),
@@ -46,7 +49,8 @@ public record MaidRelationData(
             DEFAULT_ANCHOR_POS,
             DEFAULT_ANCHOR_DIMENSION,
             PlayerMaidTask.IDLE,
-            DEFAULT_CHAT_SUFFIX
+            DEFAULT_CHAT_SUFFIX,
+            0
     );
 
     public static final Codec<MaidRelationData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -58,14 +62,15 @@ public record MaidRelationData(
             ResourceLocation.CODEC.optionalFieldOf("anchor_dimension", DEFAULT_ANCHOR_DIMENSION)
                     .forGetter(MaidRelationData::anchorDimension),
             PlayerMaidTask.CODEC.optionalFieldOf("task", PlayerMaidTask.IDLE).forGetter(MaidRelationData::task),
-            Codec.STRING.optionalFieldOf("chat_suffix", DEFAULT_CHAT_SUFFIX).forGetter(MaidRelationData::chatSuffix)
+            Codec.STRING.optionalFieldOf("chat_suffix", DEFAULT_CHAT_SUFFIX).forGetter(MaidRelationData::chatSuffix),
+            Codec.INT.optionalFieldOf("favorability", 0).forGetter(MaidRelationData::favorability)
     ).apply(instance, MaidRelationData::new));
 
     private static final StreamCodec<ByteBuf, Optional<UUID>> OPTIONAL_UUID_CODEC =
             ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC);
 
     /**
-     * Uses StreamCodec.of because 8 fields exceed StreamCodec.composite's 6-argument overload.
+     * Uses StreamCodec.of because 9 fields exceed StreamCodec.composite's 6-argument overload.
      */
     public static final StreamCodec<ByteBuf, MaidRelationData> STREAM_CODEC = StreamCodec.of(
             (buf, data) -> {
@@ -77,6 +82,7 @@ public record MaidRelationData(
                 ResourceLocation.STREAM_CODEC.encode(buf, data.anchorDimension());
                 PlayerMaidTask.STREAM_CODEC.encode(buf, data.task());
                 ByteBufCodecs.STRING_UTF8.encode(buf, data.chatSuffix());
+                ByteBufCodecs.VAR_INT.encode(buf, data.favorability());
             },
             buf -> new MaidRelationData(
                     OPTIONAL_UUID_CODEC.decode(buf),
@@ -86,7 +92,8 @@ public record MaidRelationData(
                     BlockPos.STREAM_CODEC.decode(buf),
                     ResourceLocation.STREAM_CODEC.decode(buf),
                     PlayerMaidTask.STREAM_CODEC.decode(buf),
-                    ByteBufCodecs.STRING_UTF8.decode(buf)
+                    ByteBufCodecs.STRING_UTF8.decode(buf),
+                    ByteBufCodecs.VAR_INT.decode(buf)
             )
     );
 
@@ -99,10 +106,15 @@ public record MaidRelationData(
         anchorDimension = anchorDimension == null ? DEFAULT_ANCHOR_DIMENSION : anchorDimension;
         task = task == null ? PlayerMaidTask.IDLE : task;
         chatSuffix = sanitizeChatSuffix(chatSuffix);
+        favorability = clampFavorability(favorability);
     }
 
     public static int clampRadius(int radius) {
         return Math.clamp(radius, MIN_RANGE_RADIUS, MAX_RANGE_RADIUS);
+    }
+
+    public static int clampFavorability(int value) {
+        return Math.clamp(value, MIN_FAVORABILITY, MAX_FAVORABILITY);
     }
 
     public static String sanitizeChatSuffix(String raw) {
@@ -117,9 +129,16 @@ public record MaidRelationData(
     }
 
     /**
-     * Creates a new relation with default (unrestricted) activity range, IDLE task, and default chat suffix.
+     * Creates a new relation with default (unrestricted) activity range, IDLE task, default chat suffix, and 0 favorability.
      */
     public static MaidRelationData of(UUID masterUuid, String masterName) {
+        return of(masterUuid, masterName, 0);
+    }
+
+    /**
+     * Creates a new relation preserving an existing favorability point value.
+     */
+    public static MaidRelationData of(UUID masterUuid, String masterName, int favorability) {
         return new MaidRelationData(
                 Optional.of(masterUuid),
                 masterName,
@@ -128,7 +147,29 @@ public record MaidRelationData(
                 DEFAULT_ANCHOR_POS,
                 DEFAULT_ANCHOR_DIMENSION,
                 PlayerMaidTask.IDLE,
-                DEFAULT_CHAT_SUFFIX
+                DEFAULT_CHAT_SUFFIX,
+                clampFavorability(favorability)
+        );
+    }
+
+    /**
+     * Creates an uncontracted record that preserves favorability across contract release.
+     */
+    public static MaidRelationData emptyWithFavorability(int favorability) {
+        int clamped = clampFavorability(favorability);
+        if (clamped == 0) {
+            return EMPTY;
+        }
+        return new MaidRelationData(
+                Optional.empty(),
+                "",
+                MaidRangeMode.NONE,
+                DEFAULT_RANGE_RADIUS,
+                DEFAULT_ANCHOR_POS,
+                DEFAULT_ANCHOR_DIMENSION,
+                PlayerMaidTask.IDLE,
+                DEFAULT_CHAT_SUFFIX,
+                clamped
         );
     }
 
@@ -141,7 +182,8 @@ public record MaidRelationData(
                 pos,
                 dimension,
                 this.task,
-                this.chatSuffix
+                this.chatSuffix,
+                this.favorability
         );
     }
 
@@ -160,7 +202,8 @@ public record MaidRelationData(
                 pos,
                 dimension,
                 this.task,
-                sanitizeChatSuffix(newChatSuffix)
+                sanitizeChatSuffix(newChatSuffix),
+                this.favorability
         );
     }
 
@@ -173,7 +216,8 @@ public record MaidRelationData(
                 this.anchorPos,
                 this.anchorDimension,
                 this.task,
-                sanitizeChatSuffix(newChatSuffix)
+                sanitizeChatSuffix(newChatSuffix),
+                this.favorability
         );
     }
 
@@ -186,7 +230,22 @@ public record MaidRelationData(
                 this.anchorPos,
                 this.anchorDimension,
                 newTask,
-                this.chatSuffix
+                this.chatSuffix,
+                this.favorability
+        );
+    }
+
+    public MaidRelationData withFavorability(int newFavorability) {
+        return new MaidRelationData(
+                this.masterUuid,
+                this.masterName,
+                this.rangeMode,
+                this.rangeRadius,
+                this.anchorPos,
+                this.anchorDimension,
+                this.task,
+                this.chatSuffix,
+                clampFavorability(newFavorability)
         );
     }
 

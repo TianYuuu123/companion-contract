@@ -12,8 +12,11 @@ import com.playermaid.capability.MaidRelationData;
 import com.playermaid.capability.PlayerMaidCapability;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
 import com.playermaid.compat.tacz.TaCZCompat;
+import com.playermaid.config.CompanionCommonConfig;
 import com.playermaid.data.PlayerMaidSavedData;
+import com.playermaid.diary.DiaryManager;
 import com.playermaid.event.PlayerMaidEvents;
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.item.MaidRosterItem;
 import com.playermaid.item.ModItems;
 import com.playermaid.menu.AbstractPlayerMaidMenu;
@@ -439,7 +442,8 @@ public final class MaidRelationManager {
                             live.anchorPos(),
                             live.anchorDimension(),
                             false,
-                            live.chatSuffix()
+                            live.chatSuffix(),
+                            live.favorability()
                     );
                 }
             } else {
@@ -530,7 +534,10 @@ public final class MaidRelationManager {
      * and updating the world-level index.
      */
     public static void setMaster(ServerPlayer maid, ServerPlayer master) {
-        MaidRelationData relation = MaidRelationData.of(master.getUUID(), master.getGameProfile().getName());
+        int preservedFav = CompanionCommonConfig.isKeepFavorabilityOnRelease()
+                ? getRelation(maid).favorability()
+                : MaidRelationData.MIN_FAVORABILITY;
+        MaidRelationData relation = MaidRelationData.of(master.getUUID(), master.getGameProfile().getName(), preservedFav);
         PlayerMaidCapability.setRelation(maid, relation);
         LAST_TELEPORT_TICK.remove(maid.getUUID());
 
@@ -544,11 +551,15 @@ public final class MaidRelationManager {
                     relation.rangeRadius(),
                     relation.anchorPos(),
                     relation.anchorDimension(),
-                    false
+                    false,
+                    relation.chatSuffix(),
+                    relation.favorability()
             );
         }
+        FavorabilityManager.applyAttributes(maid);
         syncToClients(maid);
         PlayerMaidEvents.syncMasterStatusForMaid(maid);
+        DiaryManager.onContractCreated(maid);
     }
 
     /**
@@ -557,7 +568,10 @@ public final class MaidRelationManager {
      */
     public static void setSelfContract(ServerPlayer player) {
         PENDING_REQUESTS.remove(player.getUUID());
-        MaidRelationData relation = MaidRelationData.of(player.getUUID(), player.getGameProfile().getName());
+        int preservedFav = CompanionCommonConfig.isKeepFavorabilityOnRelease()
+                ? getRelation(player).favorability()
+                : MaidRelationData.MIN_FAVORABILITY;
+        MaidRelationData relation = MaidRelationData.of(player.getUUID(), player.getGameProfile().getName(), preservedFav);
         PlayerMaidCapability.setRelation(player, relation);
         LAST_TELEPORT_TICK.remove(player.getUUID());
 
@@ -571,11 +585,15 @@ public final class MaidRelationManager {
                     relation.rangeRadius(),
                     relation.anchorPos(),
                     relation.anchorDimension(),
-                    false
+                    false,
+                    relation.chatSuffix(),
+                    relation.favorability()
             );
         }
+        FavorabilityManager.applyAttributes(player);
         syncToClients(player);
         PlayerMaidEvents.syncMasterStatusForMaid(player);
+        DiaryManager.onSelfContractCreated(player);
     }
 
     /**
@@ -584,7 +602,10 @@ public final class MaidRelationManager {
      */
     public static void clearMaster(ServerPlayer maid) {
         TaCZCompat.stopAiming(maid);
-        PlayerMaidCapability.setRelation(maid, MaidRelationData.EMPTY);
+        int preservedFav = CompanionCommonConfig.isKeepFavorabilityOnRelease()
+                ? getRelation(maid).favorability()
+                : MaidRelationData.MIN_FAVORABILITY;
+        PlayerMaidCapability.setRelation(maid, MaidRelationData.EMPTY.withFavorability(preservedFav));
         LAST_TELEPORT_TICK.remove(maid.getUUID());
         PlayerMaidEvents.clearRecentDeaths(maid.getUUID());
 
@@ -592,6 +613,7 @@ public final class MaidRelationManager {
         if (server != null) {
             PlayerMaidSavedData.get(server).removeMaid(maid.getUUID());
         }
+        FavorabilityManager.applyAttributes(maid);
         MaidSpellCompat.onRelationCleared(maid);
         syncToClients(maid);
     }
@@ -977,9 +999,13 @@ public final class MaidRelationManager {
         if (releasedByMaster != null && relation.isMaster(releasedByMaster)) {
             String formerMasterName = relation.masterName();
             returnBaublesToMaster(server, releasedByMaster, player);
-            PlayerMaidCapability.setRelation(player, MaidRelationData.EMPTY);
+            int preservedFav = CompanionCommonConfig.isKeepFavorabilityOnRelease()
+                    ? relation.favorability()
+                    : MaidRelationData.MIN_FAVORABILITY;
+            PlayerMaidCapability.setRelation(player, MaidRelationData.EMPTY.withFavorability(preservedFav));
             savedData.removeMaid(player.getUUID());
             TaCZCompat.stopAiming(player);
+            FavorabilityManager.applyAttributes(player);
             MaidSpellCompat.onRelationCleared(player);
             player.sendSystemMessage(Component.translatable(
                     "message.companion_contract.roster.released_maid",
@@ -1013,12 +1039,14 @@ public final class MaidRelationManager {
                     relation.anchorPos(),
                     relation.anchorDimension(),
                     false,
-                    relation.chatSuffix()
+                    relation.chatSuffix(),
+                    relation.favorability()
             );
         } else if (saved != null) {
             savedData.removeMaid(player.getUUID());
         }
 
+        FavorabilityManager.applyAttributes(player);
         syncAllRelationsToViewer(server, player);
         syncToClients(player);
     }
@@ -1110,7 +1138,8 @@ public final class MaidRelationManager {
                         live.rangeRadius(),
                         live.anchorPos(),
                         live.anchorDimension(),
-                        live.chatSuffix()
+                        live.chatSuffix(),
+                        live.favorability()
                 ));
             } else {
                 PlayerMaidSavedData.MaidEntry saved = savedData.getMaid(info.maidUuid());
@@ -1132,7 +1161,8 @@ public final class MaidRelationManager {
                             saved.rangeRadius(),
                             saved.anchorPos(),
                             saved.anchorDimension(),
-                            saved.chatSuffix()
+                            saved.chatSuffix(),
+                            saved.favorability()
                     ));
                 }
             }
@@ -1169,7 +1199,8 @@ public final class MaidRelationManager {
                             MaidRelationData.DEFAULT_RANGE_RADIUS,
                             MaidRelationData.DEFAULT_ANCHOR_POS,
                             MaidRelationData.DEFAULT_ANCHOR_DIMENSION,
-                            ""
+                            "",
+                            maid.getFavorability()
                     ));
                 }
             }
@@ -1213,7 +1244,8 @@ public final class MaidRelationManager {
                             MaidRelationData.DEFAULT_RANGE_RADIUS,
                             MaidRelationData.DEFAULT_ANCHOR_POS,
                             MaidRelationData.DEFAULT_ANCHOR_DIMENSION,
-                            ""
+                            "",
+                            0
                     ));
                 }
             }
@@ -1300,7 +1332,8 @@ public final class MaidRelationManager {
                     anchorPos,
                     anchorDim,
                     false,
-                    chatSuffix
+                    chatSuffix,
+                    updated.favorability()
             );
 
             master.sendSystemMessage(Component.translatable(

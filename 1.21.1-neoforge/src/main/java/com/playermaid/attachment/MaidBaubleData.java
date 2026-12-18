@@ -12,11 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Persistent 9-slot bauble inventory attached to each player maid.
+ * Persistent 30-slot bauble inventory (5x6 grid, stepped unlock by favorability level)
+ * attached to each player maid. Backward-compatible with legacy 9-slot saves.
  */
 public final class MaidBaubleData {
 
-    public static final int SLOT_COUNT = 9;
+    public static final int SLOT_COUNT = 30;
 
     public static final Codec<MaidBaubleData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             ItemStack.OPTIONAL_CODEC.listOf()

@@ -1,5 +1,6 @@
 package com.playermaid.network;
 
+import com.playermaid.diary.DiaryManager;
 import com.playermaid.relation.MaidRelationManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.FriendlyByteBuf;
@@ -87,6 +88,7 @@ public record SendMaidEmojiPacket(ResourceLocation emojiTexture) {
             return;
         }
         LAST_EMOJI_TICK.put(sender.getUUID(), now);
+        DiaryManager.onEmojiSent(sender);
 
         SyncMaidEmojiPacket syncPacket = new SyncMaidEmojiPacket(
                 sender.getUUID(),

@@ -44,7 +44,8 @@ public class PlayerMaidSavedData extends SavedData {
             BlockPos anchorPos,
             ResourceLocation anchorDimension,
             boolean pendingRangeUpdate,
-            String chatSuffix
+            String chatSuffix,
+            int favorability
     ) {
         public MaidEntry {
             maidName = maidName == null ? "" : maidName;
@@ -53,6 +54,7 @@ public class PlayerMaidSavedData extends SavedData {
             anchorPos = anchorPos == null ? MaidRelationData.DEFAULT_ANCHOR_POS : anchorPos.immutable();
             anchorDimension = anchorDimension == null ? MaidRelationData.DEFAULT_ANCHOR_DIMENSION : anchorDimension;
             chatSuffix = MaidRelationData.sanitizeChatSuffix(chatSuffix);
+            favorability = MaidRelationData.clampFavorability(favorability);
         }
 
         public MaidEntry withRange(
@@ -72,7 +74,23 @@ public class PlayerMaidSavedData extends SavedData {
                     pos,
                     dimension,
                     pending,
-                    MaidRelationData.sanitizeChatSuffix(newChatSuffix)
+                    MaidRelationData.sanitizeChatSuffix(newChatSuffix),
+                    this.favorability
+            );
+        }
+
+        public MaidEntry withFavorability(int newFavorability) {
+            return new MaidEntry(
+                    this.maidUuid,
+                    this.masterUuid,
+                    this.maidName,
+                    this.rangeMode,
+                    this.rangeRadius,
+                    this.anchorPos,
+                    this.anchorDimension,
+                    this.pendingRangeUpdate,
+                    this.chatSuffix,
+                    MaidRelationData.clampFavorability(newFavorability)
             );
         }
 
@@ -89,6 +107,7 @@ public class PlayerMaidSavedData extends SavedData {
             tag.putString("AnchorDim", this.anchorDimension.toString());
             tag.putBoolean("PendingRangeUpdate", this.pendingRangeUpdate);
             tag.putString("ChatSuffix", this.chatSuffix);
+            tag.putInt("Favorability", this.favorability);
             return tag;
         }
 
@@ -117,7 +136,10 @@ public class PlayerMaidSavedData extends SavedData {
             String chatSuffix = tag.contains("ChatSuffix", Tag.TAG_STRING)
                     ? MaidRelationData.sanitizeChatSuffix(tag.getString("ChatSuffix"))
                     : MaidRelationData.DEFAULT_CHAT_SUFFIX;
-            return new MaidEntry(maidUuid, masterUuid, maidName, mode, radius, pos, dim, pending, chatSuffix);
+            int favorability = tag.contains("Favorability", Tag.TAG_INT)
+                    ? MaidRelationData.clampFavorability(tag.getInt("Favorability"))
+                    : MaidRelationData.MIN_FAVORABILITY;
+            return new MaidEntry(maidUuid, masterUuid, maidName, mode, radius, pos, dim, pending, chatSuffix, favorability);
         }
     }
 
@@ -234,11 +256,41 @@ public class PlayerMaidSavedData extends SavedData {
             boolean pendingRangeUpdate,
             @Nullable String chatSuffix
     ) {
+        MaidEntry existing = this.entries.get(maidUuid);
+        int existingFav = existing != null ? existing.favorability() : MaidRelationData.MIN_FAVORABILITY;
+        putMaid(maidUuid, masterUuid, maidName, mode, radius, anchorPos, anchorDimension,
+                pendingRangeUpdate, chatSuffix, existingFav);
+    }
+
+    public void putMaid(
+            UUID maidUuid,
+            UUID masterUuid,
+            String maidName,
+            MaidRangeMode mode,
+            int radius,
+            BlockPos anchorPos,
+            ResourceLocation anchorDimension,
+            boolean pendingRangeUpdate,
+            @Nullable String chatSuffix,
+            int favorability
+    ) {
         this.entries.put(maidUuid, new MaidEntry(
-                maidUuid, masterUuid, maidName, mode, radius, anchorPos, anchorDimension, pendingRangeUpdate, chatSuffix
+                maidUuid, masterUuid, maidName, mode, radius, anchorPos, anchorDimension,
+                pendingRangeUpdate, chatSuffix, favorability
         ));
         this.pendingOfflineReleases.remove(maidUuid);
         this.setDirty();
+    }
+
+    public void updateFavorability(UUID maidUuid, int favorability) {
+        MaidEntry existing = this.entries.get(maidUuid);
+        if (existing != null) {
+            int clamped = MaidRelationData.clampFavorability(favorability);
+            if (existing.favorability() != clamped) {
+                this.entries.put(maidUuid, existing.withFavorability(clamped));
+                this.setDirty();
+            }
+        }
     }
 
     public void putEntry(MaidEntry entry) {

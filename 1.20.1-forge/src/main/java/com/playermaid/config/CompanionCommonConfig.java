@@ -25,6 +25,11 @@ public final class CompanionCommonConfig {
     private static volatile boolean loaded = false;
     private static volatile boolean treatPlayerMaidAsOwnable = true;
     private static volatile boolean treatSelfContractAsOwnable = true;
+    private static volatile boolean keepFavorabilityOnRelease = true;
+    private static volatile boolean diaryDefaultUseAi = false;
+    private static volatile String diaryAiSiteId = "";
+    private static volatile String diaryAiModel = "";
+    private static volatile String diaryAiStylePrompt = "";
 
     private CompanionCommonConfig() {
     }
@@ -32,6 +37,11 @@ public final class CompanionCommonConfig {
     private static final class SerializedConfig {
         boolean treatPlayerMaidAsOwnable = true;
         boolean treatSelfContractAsOwnable = true;
+        boolean keepFavorabilityOnRelease = true;
+        boolean diaryDefaultUseAi = false;
+        String diaryAiSiteId = "";
+        String diaryAiModel = "";
+        String diaryAiStylePrompt = "";
     }
 
     private static Path getConfigPath() {
@@ -53,11 +63,21 @@ public final class CompanionCommonConfig {
             if (parsed != null) {
                 treatPlayerMaidAsOwnable = parsed.treatPlayerMaidAsOwnable;
                 treatSelfContractAsOwnable = parsed.treatSelfContractAsOwnable;
+                keepFavorabilityOnRelease = parsed.keepFavorabilityOnRelease;
+                diaryDefaultUseAi = parsed.diaryDefaultUseAi;
+                diaryAiSiteId = parsed.diaryAiSiteId == null ? "" : parsed.diaryAiSiteId.trim();
+                diaryAiModel = parsed.diaryAiModel == null ? "" : parsed.diaryAiModel.trim();
+                diaryAiStylePrompt = parsed.diaryAiStylePrompt == null ? "" : parsed.diaryAiStylePrompt.trim();
             }
         } catch (IOException | JsonParseException e) {
             PlayerMaidMod.LOGGER.warn("Failed to read common config {}, falling back to defaults: {}", path, e.getMessage());
             treatPlayerMaidAsOwnable = true;
             treatSelfContractAsOwnable = true;
+            keepFavorabilityOnRelease = true;
+            diaryDefaultUseAi = false;
+            diaryAiSiteId = "";
+            diaryAiModel = "";
+            diaryAiStylePrompt = "";
         }
     }
 
@@ -65,6 +85,11 @@ public final class CompanionCommonConfig {
         SerializedConfig defaults = new SerializedConfig();
         defaults.treatPlayerMaidAsOwnable = treatPlayerMaidAsOwnable;
         defaults.treatSelfContractAsOwnable = treatSelfContractAsOwnable;
+        defaults.keepFavorabilityOnRelease = keepFavorabilityOnRelease;
+        defaults.diaryDefaultUseAi = diaryDefaultUseAi;
+        defaults.diaryAiSiteId = diaryAiSiteId;
+        defaults.diaryAiModel = diaryAiModel;
+        defaults.diaryAiStylePrompt = diaryAiStylePrompt;
         try {
             Path parent = path.getParent();
             if (parent != null) {
@@ -86,5 +111,30 @@ public final class CompanionCommonConfig {
     public static boolean isTreatSelfContractAsOwnable() {
         loadIfNeeded();
         return treatSelfContractAsOwnable;
+    }
+
+    public static boolean isKeepFavorabilityOnRelease() {
+        loadIfNeeded();
+        return keepFavorabilityOnRelease;
+    }
+
+    public static boolean isDiaryDefaultUseAi() {
+        loadIfNeeded();
+        return diaryDefaultUseAi;
+    }
+
+    public static String getDiaryAiSiteId() {
+        loadIfNeeded();
+        return diaryAiSiteId;
+    }
+
+    public static String getDiaryAiModel() {
+        loadIfNeeded();
+        return diaryAiModel;
+    }
+
+    public static String getDiaryAiStylePrompt() {
+        loadIfNeeded();
+        return diaryAiStylePrompt;
     }
 }

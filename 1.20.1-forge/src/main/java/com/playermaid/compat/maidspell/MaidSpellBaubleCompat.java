@@ -1,13 +1,16 @@
 package com.playermaid.compat.maidspell;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.yimeng261.maidspell.Config;
 import com.github.yimeng261.maidspell.effect.MaidSpellEffects;
 import com.github.yimeng261.maidspell.item.MaidSpellItems;
 import com.github.yimeng261.maidspell.item.bauble.transmogNecklace.TransmogNecklace;
 import com.playermaid.PlayerMaidMod;
 import com.playermaid.capability.MaidBaubleData;
 import com.playermaid.capability.PlayerMaidCapability;
+import com.playermaid.diary.DiaryManager;
 import com.playermaid.event.PlayerMaidEvents;
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.network.ModNetwork;
 import com.playermaid.network.SyncMaidSpellStatePacket;
 import com.playermaid.relation.MaidRelationManager;
@@ -308,6 +311,19 @@ public final class MaidSpellBaubleCompat {
                 master.addEffect(new MobEffectInstance(effect, 600, 0)); // 30s
             }
         }
+
+        int fragrantBonus = getFragrantFavorabilityGain();
+        if (fragrantBonus > 0) {
+            FavorabilityManager.applyFragrantBonus(maid, fragrantBonus);
+        }
+    }
+
+    private static int getFragrantFavorabilityGain() {
+        try {
+            return Config.fragrantIngenuityFavorabilityGain;
+        } catch (Throwable ignored) {
+            return 2;
+        }
     }
 
     static void onRelationCleared(ServerPlayer maid) {
@@ -603,7 +619,8 @@ public final class MaidSpellBaubleCompat {
 
     private static boolean hasBauble(Player maid, Item targetItem) {
         MaidBaubleData baubles = PlayerMaidCapability.getBaubles(maid);
-        for (int i = 0; i < baubles.getSlotCount(); i++) {
+        int activeSlots = Math.min(baubles.getSlotCount(), FavorabilityManager.getEffectiveBaubleSlotCount(maid));
+        for (int i = 0; i < activeSlots; i++) {
             ItemStack stack = baubles.getStack(i);
             if (!stack.isEmpty() && stack.is(targetItem)) {
                 return true;
@@ -614,7 +631,8 @@ public final class MaidSpellBaubleCompat {
 
     private static ItemStack findBauble(Player maid, Item targetItem) {
         MaidBaubleData baubles = PlayerMaidCapability.getBaubles(maid);
-        for (int i = 0; i < baubles.getSlotCount(); i++) {
+        int activeSlots = Math.min(baubles.getSlotCount(), FavorabilityManager.getEffectiveBaubleSlotCount(maid));
+        for (int i = 0; i < activeSlots; i++) {
             ItemStack stack = baubles.getStack(i);
             if (!stack.isEmpty() && stack.is(targetItem)) {
                 return stack;
@@ -623,8 +641,9 @@ public final class MaidSpellBaubleCompat {
         return ItemStack.EMPTY;
     }
 
-    private static int findBaubleSlot(MaidBaubleData baubles, Item targetItem) {
-        for (int i = 0; i < baubles.getSlotCount(); i++) {
+    private static int findBaubleSlot(Player maid, MaidBaubleData baubles, Item targetItem) {
+        int activeSlots = Math.min(baubles.getSlotCount(), FavorabilityManager.getEffectiveBaubleSlotCount(maid));
+        for (int i = 0; i < activeSlots; i++) {
             ItemStack stack = baubles.getStack(i);
             if (!stack.isEmpty() && stack.is(targetItem)) {
                 return i;
@@ -779,7 +798,7 @@ public final class MaidSpellBaubleCompat {
             // Bauble #12: Staranchor Pearl (void damage cancel + durability + 3-block 6s stun)
             if (isVoidDamage(source)) {
                 MaidBaubleData baubles = PlayerMaidCapability.getBaubles(victim);
-                int slot = findBaubleSlot(baubles, MaidSpellItems.STARANCHOR_PEARL.get());
+                int slot = findBaubleSlot(victim, baubles, MaidSpellItems.STARANCHOR_PEARL.get());
                 if (slot >= 0) {
                     ItemStack pearlStack = baubles.getStack(slot);
                     ItemStack displayCopy = pearlStack.copy();
@@ -1169,6 +1188,7 @@ public final class MaidSpellBaubleCompat {
 
                 notifyBaubleBlocked(maid, dreamStack);
                 PlayerMaidEvents.syncMasterStatusForMaid(maid);
+                DiaryManager.onDreamCatRevive(maid);
             } else {
                 DREAM_CAT_INVULN_UNTIL.remove(maid.getUUID());
             }

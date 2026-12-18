@@ -58,7 +58,6 @@ public class PlayerMaidClient {
         modEventBus.addListener(PlayerMaidClient::registerGuiLayers);
         NeoForge.EVENT_BUS.register(new ClientEvents());
         NeoForge.EVENT_BUS.register(new WaterMirrorRenderer());
-        NeoForge.EVENT_BUS.register(new PlayerMaidEmojiRenderer());
         MaidSpellCompat.registerClientEvents(modEventBus);
     }
 

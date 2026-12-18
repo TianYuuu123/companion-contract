@@ -9,6 +9,8 @@ import com.mojang.datafixers.util.Pair;
 import com.playermaid.capability.MaidRelationData;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
 import com.playermaid.compat.tacz.TaCZCompat;
+import com.playermaid.diary.DiaryManager;
+import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.mixin.FishingHookAccessor;
 import com.playermaid.relation.MaidRelationManager;
 import net.minecraft.ChatFormatting;
@@ -175,12 +177,13 @@ public final class PlayerMaidTaskExecutor {
                 continue;
             }
 
+            double rangedSearchRange = RANGED_RANGE + FavorabilityManager.getAttackDistancePlus(relation.favorability());
             switch (task) {
                 case ATTACK -> tickMeleeAttack(maid, masterUuid, master, tick);
-                case BOW_ATTACK -> tickBowAttack(maid, masterUuid, master, tick);
-                case CROSSBOW_ATTACK -> tickCrossbowAttack(maid, masterUuid, master, tick);
-                case DANMAKU_ATTACK -> tickDanmakuAttack(maid, masterUuid, master, tick);
-                case TRIDENT_ATTACK -> tickTridentAttack(maid, masterUuid, master, tick);
+                case BOW_ATTACK -> tickBowAttack(maid, masterUuid, master, rangedSearchRange, tick);
+                case CROSSBOW_ATTACK -> tickCrossbowAttack(maid, masterUuid, master, rangedSearchRange, tick);
+                case DANMAKU_ATTACK -> tickDanmakuAttack(maid, masterUuid, master, rangedSearchRange, tick);
+                case TRIDENT_ATTACK -> tickTridentAttack(maid, masterUuid, master, rangedSearchRange, tick);
                 case FARM -> {
                     tickFarm(maid);
                     NEXT_ACTION_TICK.put(maid.getUUID(), tick + 12L);
@@ -255,7 +258,7 @@ public final class PlayerMaidTaskExecutor {
         NEXT_ACTION_TICK.put(maid.getUUID(), tick + 12L);
     }
 
-    private static void tickBowAttack(ServerPlayer maid, @Nullable UUID masterUuid, @Nullable ServerPlayer master, long tick) {
+    private static void tickBowAttack(ServerPlayer maid, @Nullable UUID masterUuid, @Nullable ServerPlayer master, double searchRange, long tick) {
         ItemStack bow = maid.getMainHandItem();
         if (!(bow.getItem() instanceof BowItem)) {
             NEXT_ACTION_TICK.put(maid.getUUID(), tick + 10L);
@@ -269,7 +272,7 @@ public final class PlayerMaidTaskExecutor {
             return;
         }
 
-        LivingEntity target = findNearestHostile(maid, masterUuid, master, RANGED_RANGE);
+        LivingEntity target = findNearestHostile(maid, masterUuid, master, searchRange);
         if (target == null) {
             NEXT_ACTION_TICK.put(maid.getUUID(), tick + 6L);
             return;
@@ -316,7 +319,7 @@ public final class PlayerMaidTaskExecutor {
         NEXT_ACTION_TICK.put(maid.getUUID(), tick + 20L);
     }
 
-    private static void tickCrossbowAttack(ServerPlayer maid, @Nullable UUID masterUuid, @Nullable ServerPlayer master, long tick) {
+    private static void tickCrossbowAttack(ServerPlayer maid, @Nullable UUID masterUuid, @Nullable ServerPlayer master, double searchRange, long tick) {
         ItemStack crossbow = maid.getMainHandItem();
         if (!(crossbow.getItem() instanceof CrossbowItem)) {
             NEXT_ACTION_TICK.put(maid.getUUID(), tick + 10L);
@@ -329,7 +332,7 @@ public final class PlayerMaidTaskExecutor {
             return;
         }
 
-        LivingEntity target = findNearestHostile(maid, masterUuid, master, RANGED_RANGE);
+        LivingEntity target = findNearestHostile(maid, masterUuid, master, searchRange);
         if (target == null) {
             NEXT_ACTION_TICK.put(maid.getUUID(), tick + 6L);
             return;
@@ -393,14 +396,14 @@ public final class PlayerMaidTaskExecutor {
         NEXT_ACTION_TICK.put(maid.getUUID(), tick + cooldown);
     }
 
-    private static void tickDanmakuAttack(ServerPlayer maid, @Nullable UUID masterUuid, @Nullable ServerPlayer master, long tick) {
+    private static void tickDanmakuAttack(ServerPlayer maid, @Nullable UUID masterUuid, @Nullable ServerPlayer master, double searchRange, long tick) {
         ItemStack gohei = maid.getMainHandItem();
         if (!ItemHakureiGohei.isGohei(gohei)) {
             NEXT_ACTION_TICK.put(maid.getUUID(), tick + 10L);
             return;
         }
 
-        LivingEntity target = findNearestHostile(maid, masterUuid, master, RANGED_RANGE);
+        LivingEntity target = findNearestHostile(maid, masterUuid, master, searchRange);
         if (target == null) {
             NEXT_ACTION_TICK.put(maid.getUUID(), tick + 6L);
             return;
@@ -436,14 +439,14 @@ public final class PlayerMaidTaskExecutor {
         NEXT_ACTION_TICK.put(maid.getUUID(), tick + 16L);
     }
 
-    private static void tickTridentAttack(ServerPlayer maid, @Nullable UUID masterUuid, @Nullable ServerPlayer master, long tick) {
+    private static void tickTridentAttack(ServerPlayer maid, @Nullable UUID masterUuid, @Nullable ServerPlayer master, double searchRange, long tick) {
         ItemStack tridentStack = maid.getMainHandItem();
         if (!(tridentStack.getItem() instanceof TridentItem)) {
             NEXT_ACTION_TICK.put(maid.getUUID(), tick + 10L);
             return;
         }
 
-        LivingEntity target = findNearestHostile(maid, masterUuid, master, RANGED_RANGE);
+        LivingEntity target = findNearestHostile(maid, masterUuid, master, searchRange);
         if (target == null) {
             NEXT_ACTION_TICK.put(maid.getUUID(), tick + 6L);
             return;
@@ -579,6 +582,7 @@ public final class PlayerMaidTaskExecutor {
                 if (holdingHoe && !maid.isCreative()) {
                     hurtMainHand(maid, held, 1);
                 }
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                 return;
             }
             if (state.getBlock() instanceof NetherWartBlock && state.getValue(NetherWartBlock.AGE) >= 3) {
@@ -587,6 +591,7 @@ public final class PlayerMaidTaskExecutor {
                 if (holdingHoe && !maid.isCreative()) {
                     hurtMainHand(maid, held, 1);
                 }
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                 return;
             }
         }
@@ -610,6 +615,7 @@ public final class PlayerMaidTaskExecutor {
                         maid.getInventory().setChanged();
                     }
                     maid.swing(InteractionHand.MAIN_HAND, true);
+                    DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                     return;
                 }
             } else if (below.is(Blocks.SOUL_SAND)) {
@@ -622,6 +628,7 @@ public final class PlayerMaidTaskExecutor {
                         maid.getInventory().setChanged();
                     }
                     maid.swing(InteractionHand.MAIN_HAND, true);
+                    DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                     return;
                 }
             }
@@ -641,6 +648,7 @@ public final class PlayerMaidTaskExecutor {
                         hurtMainHand(maid, held, 1);
                     }
                     maid.swing(InteractionHand.MAIN_HAND, true);
+                    DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                     return;
                 }
             }
@@ -669,6 +677,7 @@ public final class PlayerMaidTaskExecutor {
                     hurtMainHand(maid, held, 1);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                 return;
             }
         }
@@ -688,6 +697,7 @@ public final class PlayerMaidTaskExecutor {
                         held.shrink(1);
                     }
                     maid.swing(InteractionHand.MAIN_HAND, true);
+                    DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                     return;
                 }
             }
@@ -711,6 +721,7 @@ public final class PlayerMaidTaskExecutor {
                     hurtMainHand(maid, held, 1);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                 return;
             }
         }
@@ -738,6 +749,7 @@ public final class PlayerMaidTaskExecutor {
                     hurtMainHand(maid, held, 1);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                 return;
             }
         }
@@ -764,6 +776,7 @@ public final class PlayerMaidTaskExecutor {
                             maid.getInventory().setChanged();
                         }
                         maid.swing(InteractionHand.MAIN_HAND, true);
+                        DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FARM);
                         return;
                     }
                 }
@@ -802,6 +815,7 @@ public final class PlayerMaidTaskExecutor {
                     level.playSound(null, pos, SoundEvents.BEEHIVE_SHEAR, SoundSource.BLOCKS, 1.0F, 1.0F);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.RANCH);
                 return;
             }
         }
@@ -828,6 +842,7 @@ public final class PlayerMaidTaskExecutor {
                     hurtMainHand(maid, held, 1);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.UTILITY);
                 return;
             }
         }
@@ -849,6 +864,7 @@ public final class PlayerMaidTaskExecutor {
                     hurtMainHand(maid, held, 1);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.UTILITY);
                 return;
             }
         }
@@ -923,6 +939,8 @@ public final class PlayerMaidTaskExecutor {
                         true
                 );
             }
+            FavorabilityManager.apply(maid, FavorabilityManager.Source.WORK_MEAL);
+            DiaryManager.onFeedMasterWork(maid, foodName);
             feedCallback.accept(maid, master);
             return;
         }
@@ -985,6 +1003,7 @@ public final class PlayerMaidTaskExecutor {
             hurtMainHand(maid, held, 1);
         }
         maid.swing(InteractionHand.MAIN_HAND, true);
+        DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.RANCH);
     }
 
     private static void tickMilk(ServerPlayer maid, long tick) {
@@ -1011,6 +1030,7 @@ public final class PlayerMaidTaskExecutor {
                     animal instanceof Goat ? SoundEvents.GOAT_MILK : SoundEvents.COW_MILK,
                     SoundSource.NEUTRAL, 1.0F, 1.0F);
             maid.swing(InteractionHand.MAIN_HAND, true);
+            DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.RANCH);
             return;
         }
     }
@@ -1039,6 +1059,7 @@ public final class PlayerMaidTaskExecutor {
                     held.shrink(1);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.UTILITY);
                 return;
             }
         }
@@ -1069,6 +1090,7 @@ public final class PlayerMaidTaskExecutor {
                     held.shrink(1);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.RANCH);
                 return;
             }
         }
@@ -1092,6 +1114,9 @@ public final class PlayerMaidTaskExecutor {
                 level.playSound(null, maid.getX(), maid.getY(), maid.getZ(),
                         SoundEvents.FISHING_BOBBER_RETRIEVE, SoundSource.NEUTRAL, 1.0F, 1.0F);
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                if (nibble > 0) {
+                    DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.FISH);
+                }
                 NEXT_ACTION_TICK.put(maid.getUUID(), tick + 20L);
             }
             return;
@@ -1164,6 +1189,7 @@ public final class PlayerMaidTaskExecutor {
                 hurtMainHand(maid, held, 1);
             }
             maid.swing(InteractionHand.MAIN_HAND, true);
+            DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.UTILITY);
             return;
         }
 
@@ -1182,6 +1208,7 @@ public final class PlayerMaidTaskExecutor {
                     hurtMainHand(maid, held, 1);
                 }
                 maid.swing(InteractionHand.MAIN_HAND, true);
+                DiaryManager.onWorkAction(maid, DiaryManager.WorkCategory.UTILITY);
                 return;
             }
         }

@@ -6,6 +6,9 @@ import com.github.tartaricacid.touhoulittlemaid.item.ItemWirelessIO;
 import com.playermaid.attachment.MaidBaubleData;
 import com.playermaid.attachment.MaidRelationData;
 import com.playermaid.attachment.ModAttachments;
+import com.playermaid.diary.DiaryManager;
+import com.playermaid.favorability.FavorabilityManager;
+import com.playermaid.item.ModItems;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTaskExecutor;
 import net.minecraft.ChatFormatting;
@@ -86,7 +89,8 @@ public final class PlayerMaidBaubleHandler {
             return;
         }
 
-        for (int slot = 0; slot < baubles.getSlotCount(); slot++) {
+        int activeSlots = Math.min(baubles.getSlotCount(), FavorabilityManager.getEffectiveBaubleSlotCount(player));
+        for (int slot = 0; slot < activeSlots; slot++) {
             ItemStack stack = baubles.getStack(slot);
             if (stack.isEmpty()) {
                 continue;
@@ -177,7 +181,8 @@ public final class PlayerMaidBaubleHandler {
 
         ServerLevel serverLevel = player.serverLevel();
 
-        for (int slot = 0; slot < baubles.getSlotCount(); slot++) {
+        int activeSlots = Math.min(baubles.getSlotCount(), FavorabilityManager.getEffectiveBaubleSlotCount(player));
+        for (int slot = 0; slot < activeSlots; slot++) {
             ItemStack stack = baubles.getStack(slot);
             if (stack.isEmpty()) {
                 continue;
@@ -236,8 +241,9 @@ public final class PlayerMaidBaubleHandler {
             return;
         }
         MaidBaubleData baubles = player.getData(ModAttachments.MAID_BAUBLES);
-        if (hasBauble(baubles, InitItems.MUTE_BAUBLE.get())) {
+        if (hasBauble(player, baubles, InitItems.MUTE_BAUBLE.get())) {
             event.setMessage(Component.translatable("chat.companion_contract.muted_replacement"));
+            DiaryManager.onMutedChat(player);
             player.displayClientMessage(
                     Component.translatable("message.companion_contract.bauble.muted_emoji_hint")
                             .withStyle(ChatFormatting.YELLOW),
@@ -262,7 +268,18 @@ public final class PlayerMaidBaubleHandler {
         if (player == null || !MaidRelationManager.getRelation(player).hasMaster()) {
             return false;
         }
-        return hasBauble(player.getData(ModAttachments.MAID_BAUBLES), InitItems.MUTE_BAUBLE.get());
+        return hasBauble(player, player.getData(ModAttachments.MAID_BAUBLES), InitItems.MUTE_BAUBLE.get());
+    }
+
+    /**
+     * Returns true if {@code player} is a contracted player maid wearing the Teatime Diary
+     * in an unlocked bauble slot.
+     */
+    public static boolean hasTeatimeDiary(Player player) {
+        if (player == null || !MaidRelationManager.getRelation(player).hasMaster()) {
+            return false;
+        }
+        return hasBauble(player, player.getData(ModAttachments.MAID_BAUBLES), ModItems.TEATIME_DIARY.get());
     }
 
     @SubscribeEvent
@@ -283,7 +300,7 @@ public final class PlayerMaidBaubleHandler {
         }
 
         // 8. Item Magnet Bauble (every 10 ticks)
-        if (player.tickCount % MAGNET_INTERVAL_TICKS == 0 && hasBauble(baubles, InitItems.ITEM_MAGNET_BAUBLE.get())) {
+        if (player.tickCount % MAGNET_INTERVAL_TICKS == 0 && hasBauble(player, baubles, InitItems.ITEM_MAGNET_BAUBLE.get())) {
             applyMagnetPull(player);
         }
     }
@@ -308,7 +325,8 @@ public final class PlayerMaidBaubleHandler {
             connectedChestPos = clickedPos.relative(ChestBlock.getConnectedDirection(clickedState));
         }
 
-        for (int i = 0; i < baubles.getSlotCount(); i++) {
+        int activeSlots = Math.min(baubles.getSlotCount(), FavorabilityManager.getEffectiveBaubleSlotCount(player));
+        for (int i = 0; i < activeSlots; i++) {
             ItemStack stack = baubles.getStack(i);
             if (stack.isEmpty() || !stack.is(InitItems.WIRELESS_IO.get())) {
                 continue;
@@ -332,8 +350,9 @@ public final class PlayerMaidBaubleHandler {
         );
     }
 
-    private static boolean hasBauble(MaidBaubleData baubles, Item targetItem) {
-        for (int i = 0; i < baubles.getSlotCount(); i++) {
+    private static boolean hasBauble(Player player, MaidBaubleData baubles, Item targetItem) {
+        int activeSlots = Math.min(baubles.getSlotCount(), FavorabilityManager.getEffectiveBaubleSlotCount(player));
+        for (int i = 0; i < activeSlots; i++) {
             ItemStack stack = baubles.getStack(i);
             if (!stack.isEmpty() && stack.is(targetItem)) {
                 return true;
