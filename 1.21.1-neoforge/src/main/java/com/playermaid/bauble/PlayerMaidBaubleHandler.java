@@ -11,8 +11,10 @@ import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.item.ModItems;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTaskExecutor;
+import com.playermaid.voice.PlayerMaidVoiceManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -30,6 +32,7 @@ import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -39,11 +42,13 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -61,18 +66,40 @@ public final class PlayerMaidBaubleHandler {
     private static final int NIMBLE_TELEPORT_ATTEMPTS = 16;
     private static final double NIMBLE_TELEPORT_RADIUS = 16.0D;
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGH)
     public void onLivingIncomingDamage(LivingIncomingDamageEvent event) {
         DamageSource source = event.getSource();
 
-        // Friendly-fire protection: danmaku fired by a player maid cannot hurt their master or friendly allies
+        // 0. Bidirectional master-maid friendly-fire protection (runs before any bauble durability cost)
+        if (!source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+                && event.getEntity() instanceof Player victimPlayer) {
+            Player attackerPlayer = resolveAttackingPlayer(source);
+            if (attackerPlayer != null && attackerPlayer != victimPlayer) {
+                if (MaidRelationManager.isSuperiorMaster(victimPlayer, attackerPlayer)
+                        && MaidRelationManager.getRelation(attackerPlayer).friendlyFireProtected()) {
+                    event.setCanceled(true);
+                    return;
+                }
+                if (MaidRelationManager.isSuperiorMaster(attackerPlayer, victimPlayer)
+                        && MaidRelationManager.getRelation(victimPlayer).friendlyFireProtected()) {
+                    event.setCanceled(true);
+                    return;
+                }
+            }
+        }
+
+        // Friendly-fire protection: danmaku fired by a player maid cannot hurt friendly allies
+        // (respects explicit master-maid friendly-fire toggle when victim & shooter are master/maid)
         if (source.getDirectEntity() instanceof EntityDanmaku danmaku
                 && danmaku.getOwner() instanceof Player shooter) {
             var shooterRel = MaidRelationManager.getRelation(shooter);
             if (shooterRel.hasMaster()
                     && PlayerMaidTaskExecutor.isFriendlyEntity(shooter, shooterRel.masterUuid().orElse(null), event.getEntity())) {
-                event.setCanceled(true);
-                return;
+                if (!(event.getEntity() instanceof Player victimPlayer
+                        && isMasterMaidFriendlyFireExplicitlyAllowed(shooter, victimPlayer))) {
+                    event.setCanceled(true);
+                    return;
+                }
             }
         }
 
@@ -242,13 +269,17 @@ public final class PlayerMaidBaubleHandler {
         }
         MaidBaubleData baubles = player.getData(ModAttachments.MAID_BAUBLES);
         if (hasBauble(player, baubles, InitItems.MUTE_BAUBLE.get())) {
-            event.setMessage(Component.translatable("chat.companion_contract.muted_replacement"));
+            Component mutedReplacement = Component.translatable("chat.companion_contract.muted_replacement");
+            event.setMessage(mutedReplacement);
             DiaryManager.onMutedChat(player);
             player.displayClientMessage(
                     Component.translatable("message.companion_contract.bauble.muted_emoji_hint")
                             .withStyle(ChatFormatting.YELLOW),
                     true
             );
+            if (relation.voiceEnabled()) {
+                PlayerMaidVoiceManager.broadcastTextBubbleOnly(player, mutedReplacement, 80);
+            }
             return;
         }
 
@@ -258,6 +289,10 @@ public final class PlayerMaidBaubleHandler {
             if (!text.isEmpty() && !text.endsWith(suffix)) {
                 event.setMessage(event.getMessage().copy().append(Component.literal(suffix)));
             }
+        }
+
+        if (relation.voiceEnabled()) {
+            PlayerMaidVoiceManager.onPlayerChat(player, relation, event.getMessage().getString());
         }
     }
 
@@ -361,10 +396,50 @@ public final class PlayerMaidBaubleHandler {
         return false;
     }
 
+    @Nullable
+    private static Player resolveAttackingPlayer(DamageSource source) {
+        Entity entity = source.getEntity();
+        if (entity instanceof Player p) {
+            return p;
+        }
+        if (entity instanceof Projectile proj && proj.getOwner() instanceof Player p) {
+            return p;
+        }
+        if (entity instanceof EntityDanmaku danmaku && danmaku.getOwner() instanceof Player p) {
+            return p;
+        }
+        Entity direct = source.getDirectEntity();
+        if (direct instanceof Player p) {
+            return p;
+        }
+        if (direct instanceof Projectile proj && proj.getOwner() instanceof Player p) {
+            return p;
+        }
+        if (direct instanceof EntityDanmaku danmaku && danmaku.getOwner() instanceof Player p) {
+            return p;
+        }
+        return null;
+    }
+
+    private static boolean isMasterMaidFriendlyFireExplicitlyAllowed(Player a, Player b) {
+        if (a == b) {
+            return false;
+        }
+        if (MaidRelationManager.isSuperiorMaster(b, a)) {
+            return !MaidRelationManager.getRelation(a).friendlyFireProtected();
+        }
+        if (MaidRelationManager.isSuperiorMaster(a, b)) {
+            return !MaidRelationManager.getRelation(b).friendlyFireProtected();
+        }
+        return false;
+    }
+
     private static void damageBauble(ServerPlayer player, MaidBaubleData baubles, int slot, ItemStack stack) {
+        if (stack.has(DataComponents.UNBREAKABLE)) {
+            return;
+        }
         if (stack.isDamageableItem()) {
-            int nextDamage = stack.getDamageValue() + 1;
-            if (nextDamage >= stack.getMaxDamage()) {
+            stack.hurtAndBreak(1, player.serverLevel(), player, brokenItem -> {
                 baubles.setStack(slot, ItemStack.EMPTY);
                 player.level().playSound(
                         null,
@@ -374,8 +449,9 @@ public final class PlayerMaidBaubleHandler {
                         0.8F,
                         0.8F + player.getRandom().nextFloat() * 0.4F
                 );
-            } else {
-                stack.setDamageValue(nextDamage);
+            });
+            if (stack.isEmpty()) {
+                baubles.setStack(slot, ItemStack.EMPTY);
             }
         } else {
             stack.shrink(1);

@@ -236,6 +236,69 @@ public final class ModNetwork {
                 DiaryActionPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER)
         );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                UpdateMaidVoicePacket.class,
+                UpdateMaidVoicePacket::encode,
+                UpdateMaidVoicePacket::decode,
+                UpdateMaidVoicePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                SyncMaidVoiceBubblePacket.class,
+                SyncMaidVoiceBubblePacket::encode,
+                SyncMaidVoiceBubblePacket::decode,
+                SyncMaidVoiceBubblePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                SyncMaidTtsAudioPacket.class,
+                SyncMaidTtsAudioPacket::encode,
+                SyncMaidTtsAudioPacket::decode,
+                SyncMaidTtsAudioPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                RequestOpenWishPacket.class,
+                RequestOpenWishPacket::encode,
+                RequestOpenWishPacket::decode,
+                RequestOpenWishPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                OpenWishScreenPacket.class,
+                OpenWishScreenPacket::encode,
+                OpenWishScreenPacket::decode,
+                OpenWishScreenPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                WishActionPacket.class,
+                WishActionPacket::encode,
+                WishActionPacket::decode,
+                WishActionPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
+
+        CHANNEL.registerMessage(
+                nextPacketId++,
+                UpdateMaidFriendlyFirePacket.class,
+                UpdateMaidFriendlyFirePacket::encode,
+                UpdateMaidFriendlyFirePacket::decode,
+                UpdateMaidFriendlyFirePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER)
+        );
     }
 
     public static void sendToServer(Object packet) {

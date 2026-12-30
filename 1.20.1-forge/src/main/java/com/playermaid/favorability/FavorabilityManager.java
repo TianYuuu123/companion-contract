@@ -1,6 +1,7 @@
 package com.playermaid.favorability;
 
 import com.playermaid.PlayerMaidMod;
+import com.playermaid.armor.CompanionArmorHandler;
 import com.playermaid.capability.MaidRelationData;
 import com.playermaid.capability.PlayerMaidCapability;
 import com.playermaid.data.PlayerMaidSavedData;
@@ -201,13 +202,13 @@ public final class FavorabilityManager {
         double targetHpBonus = relation.hasMaster() ? getHealthBonusByLevel(level) : 0.0D;
         double targetAtkBonus = relation.hasMaster() ? getAttackDamageBonusByLevel(level) : 0.0D;
 
-        syncTransientAddModifier(
+        syncPermanentAddModifier(
                 player.getAttribute(Attributes.MAX_HEALTH),
                 MAX_HEALTH_MOD_UUID,
                 MAX_HEALTH_MOD_NAME,
                 targetHpBonus
         );
-        syncTransientAddModifier(
+        syncPermanentAddModifier(
                 player.getAttribute(Attributes.ATTACK_DAMAGE),
                 ATTACK_DAMAGE_MOD_UUID,
                 ATTACK_DAMAGE_MOD_NAME,
@@ -219,7 +220,7 @@ public final class FavorabilityManager {
         }
     }
 
-    private static void syncTransientAddModifier(
+    private static void syncPermanentAddModifier(
             @Nullable AttributeInstance attr,
             UUID modifierUuid,
             String modifierName,
@@ -241,7 +242,7 @@ public final class FavorabilityManager {
             }
             attr.removeModifier(modifierUuid);
         }
-        attr.addTransientModifier(new AttributeModifier(
+        attr.addPermanentModifier(new AttributeModifier(
                 modifierUuid,
                 modifierName,
                 targetValue,
@@ -272,7 +273,10 @@ public final class FavorabilityManager {
         }
 
         long owTime = server.overworld().getGameTime();
-        if (!tryAcquireCooldown(maid.getUUID(), source.name(), owTime, source.cooldownTicks())) {
+        long effectiveCooldown = (source.delta() > 0 && CompanionArmorHandler.hasOathMaidFavorabilityCooldownBonus(maid))
+                ? Math.max(1L, Math.round(source.cooldownTicks() * 0.8D))
+                : source.cooldownTicks();
+        if (!tryAcquireCooldown(maid.getUUID(), source.name(), owTime, effectiveCooldown)) {
             return false;
         }
 
@@ -309,7 +313,10 @@ public final class FavorabilityManager {
             return false;
         }
         long owTime = server.overworld().getGameTime();
-        if (!tryAcquireCooldown(maid.getUUID(), FRAGRANT_COOLDOWN_KEY, owTime, FRAGRANT_BONUS_COOLDOWN_TICKS)) {
+        long effectiveCooldown = CompanionArmorHandler.hasOathMaidFavorabilityCooldownBonus(maid)
+                ? Math.max(1L, Math.round(FRAGRANT_BONUS_COOLDOWN_TICKS * 0.8D))
+                : FRAGRANT_BONUS_COOLDOWN_TICKS;
+        if (!tryAcquireCooldown(maid.getUUID(), FRAGRANT_COOLDOWN_KEY, owTime, effectiveCooldown)) {
             return false;
         }
         int oldFav = relation.favorability();

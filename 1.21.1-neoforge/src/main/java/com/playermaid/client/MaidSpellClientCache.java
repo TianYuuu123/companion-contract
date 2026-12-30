@@ -9,6 +9,12 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class MaidSpellClientCache {
 
+    /**
+     * Offset encoding Dream Cat Crystal 3-layer dynamic halos in the synced {@code haloStyle} slot:
+     * {@code < 0} = none, {@code 0..2} = Transmog Necklace, {@code 100..102} = Dream Cat Crystal.
+     */
+    public static final int DREAM_HALO_OFFSET = 100;
+
     public record State(int haloStyle, boolean waterWalk, boolean lavaWalk) {
         public static final State EMPTY = new State(-1, false, false);
     }

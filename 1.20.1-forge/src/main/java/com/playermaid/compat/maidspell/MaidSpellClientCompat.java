@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -41,6 +42,23 @@ import java.util.Set;
 public final class MaidSpellClientCompat {
 
     private static final float HALO_SCALE = 1.45F;
+    private static final float DREAM_HALO_SCALE = 1.55F;
+
+    private static final ResourceLocation[] DREAM_HALO_BASE = {
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_1.png"),
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_2.png"),
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_3.png")
+    };
+    private static final ResourceLocation[] DREAM_HALO_PART_1 = {
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_1_part_1.png"),
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_2_part_1.png"),
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_3_part_1.png")
+    };
+    private static final ResourceLocation[] DREAM_HALO_PART_2 = {
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_1_part_2.png"),
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_2_part_2.png"),
+            new ResourceLocation("touhou_little_maid_spell", "textures/entity/maid/halo/dream_halo_3_part_2.png")
+    };
 
     private static final Set<Integer> LAYER_RENDERED_ENTITIES = new HashSet<>();
     private static SharedHaloModel fallbackHaloModel;
@@ -83,7 +101,6 @@ public final class MaidSpellClientCompat {
             return;
         }
 
-        TransmogHaloStyle style = TransmogHaloStyle.byIndex(styleIndex);
         SharedHaloModel model = getOrCreateFallbackHaloModel();
 
         float bodyYaw = Mth.rotLerp(partialTick, clientPlayer.yBodyRotO, clientPlayer.yBodyRot);
@@ -161,24 +178,77 @@ public final class MaidSpellClientCompat {
             poseStack.mulPose(Axis.YP.rotationDegrees(netHeadYaw));
             poseStack.mulPose(Axis.XP.rotationDegrees(headPitch));
 
-            poseStack.translate(0.0D, -0.45D, 0.36D);
-            poseStack.mulPose(Axis.ZP.rotationDegrees((clientPlayer.tickCount + partialTick) * 0.6F));
-            poseStack.scale(HALO_SCALE, HALO_SCALE, HALO_SCALE);
-
-            VertexConsumer consumer = buffer.getBuffer(RenderType.eyes(style.texture()));
-            model.renderToBuffer(
-                    poseStack,
-                    consumer,
-                    LightTexture.FULL_BRIGHT,
-                    OverlayTexture.NO_OVERLAY,
-                    1.0F,
-                    1.0F,
-                    1.0F,
-                    1.0F
-            );
+            renderHaloGeometry(poseStack, buffer, model, clientPlayer, partialTick, styleIndex);
         } finally {
             poseStack.popPose();
         }
+    }
+
+    /**
+     * Shared halo renderer used by both {@link PlayerMaidHaloLayer} (vanilla player model)
+     * and {@link #renderFallbackHalo} (YSM and custom player models).
+     */
+    static void renderHaloGeometry(
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            SharedHaloModel model,
+            AbstractClientPlayer player,
+            float partialTick,
+            int styleIndex
+    ) {
+        // Position behind & slightly above the player's head, matching MaidSpell's vertical halo orientation
+        poseStack.translate(0.0D, -0.52D, 0.62D);
+
+        if (MaidSpellClientCache.isDreamHalo(styleIndex)) {
+            int idx = MaidSpellClientCache.getDreamHaloIndex(styleIndex);
+            float time = player.tickCount + partialTick;
+            poseStack.scale(DREAM_HALO_SCALE, DREAM_HALO_SCALE, DREAM_HALO_SCALE);
+
+            // Base static layer (180 deg, z = 0.0)
+            poseStack.pushPose();
+            poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F));
+            renderSingleHaloLayer(poseStack, buffer, model, DREAM_HALO_BASE[idx]);
+            poseStack.popPose();
+
+            // Inner rotating ring (z = +0.001, clockwise +2.4 deg/tick)
+            poseStack.pushPose();
+            poseStack.translate(0.0F, 0.0F, 0.001F);
+            poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F + time * 2.4F));
+            renderSingleHaloLayer(poseStack, buffer, model, DREAM_HALO_PART_1[idx]);
+            poseStack.popPose();
+
+            // Outer counter-rotating ring (z = -0.001, counter-clockwise -1.9 deg/tick)
+            poseStack.pushPose();
+            poseStack.translate(0.0F, 0.0F, -0.001F);
+            poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F - time * 1.9F));
+            renderSingleHaloLayer(poseStack, buffer, model, DREAM_HALO_PART_2[idx]);
+            poseStack.popPose();
+            return;
+        }
+
+        TransmogHaloStyle style = TransmogHaloStyle.byIndex(styleIndex);
+        poseStack.mulPose(Axis.ZP.rotationDegrees((player.tickCount + partialTick) * 0.6F));
+        poseStack.scale(HALO_SCALE, HALO_SCALE, HALO_SCALE);
+        renderSingleHaloLayer(poseStack, buffer, model, style.texture());
+    }
+
+    private static void renderSingleHaloLayer(
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            SharedHaloModel model,
+            ResourceLocation texture
+    ) {
+        VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(texture));
+        model.renderToBuffer(
+                poseStack,
+                consumer,
+                LightTexture.FULL_BRIGHT,
+                OverlayTexture.NO_OVERLAY,
+                1.0F,
+                1.0F,
+                1.0F,
+                1.0F
+        );
     }
 
     private static SharedHaloModel getOrCreateFallbackHaloModel() {

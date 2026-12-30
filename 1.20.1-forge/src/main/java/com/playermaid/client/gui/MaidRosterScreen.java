@@ -4,6 +4,7 @@ import com.playermaid.PlayerMaidMod;
 import com.playermaid.capability.MaidRangeMode;
 import com.playermaid.capability.MaidRelationData;
 import com.playermaid.client.hud.PlayerMaidHudConfig;
+import com.playermaid.client.sound.PlayerMaidVoiceClient;
 import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.network.MaidRosterEntry;
 import com.playermaid.network.MasterReleaseMaidPacket;
@@ -11,7 +12,11 @@ import com.playermaid.network.ModNetwork;
 import com.playermaid.network.OpenMaidRosterPacket;
 import com.playermaid.network.OpenRemoteMaidInventoryPacket;
 import com.playermaid.network.RequestOpenDiaryPacket;
+import com.playermaid.network.RequestOpenWishPacket;
+import com.playermaid.network.UpdateMaidFriendlyFirePacket;
 import com.playermaid.network.UpdateMaidRangePacket;
+import com.playermaid.network.UpdateMaidVoicePacket;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -82,6 +87,7 @@ public class MaidRosterScreen extends Screen {
     private boolean hasSelectedPos;
     private BlockPos selectedPos;
     private ResourceLocation selectedDimension;
+    private boolean serverTtsReady;
 
     private int currentPage = 0;
     @Nullable
@@ -117,8 +123,11 @@ public class MaidRosterScreen extends Screen {
     private Button useCurrentPosBtn;
     private Button useSelectedPosBtn;
     private EditBox chatSuffixBox;
+    private Button voiceToggleBtn;
+    private Button friendlyFireBtn;
     private Button applyBtn;
     private Button viewDiaryBtn;
+    private Button viewWishBtn;
     private Button hudSettingsBtn;
 
     // Right-page HUD settings widgets
@@ -147,6 +156,7 @@ public class MaidRosterScreen extends Screen {
         this.hasSelectedPos = packet.hasSelectedPos();
         this.selectedPos = packet.selectedPos();
         this.selectedDimension = packet.selectedDimension();
+        this.serverTtsReady = packet.serverTtsReady();
         this.confirmReleaseUuid = null;
 
         if (this.allMaids.isEmpty()) {
@@ -261,21 +271,32 @@ public class MaidRosterScreen extends Screen {
                 btn -> fillSelectedPosition()
         ).bounds(rx + 87, quickY, 81, 18).build());
 
-        // Chat suffix EditBox (top + 172, maxLength = 16; empty disables suffix)
+        // Row at top + 171 (total 168px): Suffix label(22) + chatSuffixBox(42) + voiceToggleBtn(50) + friendlyFireBtn(50)
         this.chatSuffixBox = this.addRenderableWidget(new EditBox(
-                this.font, rx + 28, top + 172, RIGHT_PAGE_W - 28, 16,
+                this.font, rx + 22, top + 172, 42, 16,
                 Component.translatable("gui.companion_contract.roster.chat_suffix_label")
         ));
         this.chatSuffixBox.setMaxLength(MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
+        this.chatSuffixBox.setFilter(s -> !s.contains("\r") && !s.contains("\n"));
 
-        // Bottom 3 equal-width buttons (54 + 3 + 54 + 3 + 54 = 168)
+        this.voiceToggleBtn = this.addRenderableWidget(Button.builder(
+                Component.translatable("gui.companion_contract.voice.btn_on"),
+                btn -> toggleSelectedMaidVoice()
+        ).bounds(rx + 66, top + 171, 50, 18).build());
+
+        this.friendlyFireBtn = this.addRenderableWidget(Button.builder(
+                Component.translatable("gui.companion_contract.roster.ff_off"),
+                btn -> toggleSelectedMaidFriendlyFire()
+        ).bounds(rx + 118, top + 171, 50, 18).build());
+
+        // Bottom 4 buttons (40 + 2 + 40 + 2 + 44 + 2 + 38 = 168)
         this.applyBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.companion_contract.roster.apply"),
+                Component.translatable("gui.companion_contract.roster.apply_short"),
                 btn -> submitRangeUpdate()
-        ).bounds(rx, top + 201, 54, 18).build());
+        ).bounds(rx, top + 201, 40, 18).build());
 
         this.viewDiaryBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.companion_contract.roster.view_diary"),
+                Component.translatable("gui.companion_contract.roster.view_diary_short"),
                 btn -> {
                     MaidRosterEntry entry = getSelectedEntry();
                     if (entry != null && entry.isPlayerMaid()) {
@@ -285,17 +306,31 @@ public class MaidRosterScreen extends Screen {
                         );
                     }
                 }
-        ).bounds(rx + 57, top + 201, 54, 18).build());
+        ).bounds(rx + 42, top + 201, 40, 18).build());
+
+        this.viewWishBtn = this.addRenderableWidget(Button.builder(
+                Component.translatable("gui.companion_contract.roster.view_wish_short"),
+                btn -> {
+                    this.confirmReleaseUuid = null;
+                    MaidRosterEntry entry = getSelectedEntry();
+                    if (entry != null && entry.isSelfContract()) {
+                        ModNetwork.sendToServer(new RequestOpenWishPacket(entry.maidUuid(), false));
+                    } else {
+                        UUID target = (entry != null && entry.isPlayerMaid()) ? entry.maidUuid() : null;
+                        ModNetwork.sendToServer(new RequestOpenWishPacket(target, true));
+                    }
+                }
+        ).bounds(rx + 84, top + 201, 44, 18).build());
 
         this.hudSettingsBtn = this.addRenderableWidget(Button.builder(
-                Component.translatable("gui.companion_contract.roster.hud_settings_btn"),
+                Component.translatable("gui.companion_contract.roster.hud_settings_short"),
                 btn -> {
                     this.confirmReleaseUuid = null;
                     this.hudSettingsMode = true;
                     this.feedbackMessage = null;
                     updateWidgetStates();
                 }
-        ).bounds(rx + 114, top + 201, 54, 18).build());
+        ).bounds(rx + 130, top + 201, 38, 18).build());
 
         // Right-page HUD Settings sub-panel controls
         this.hudToggleBtn = this.addRenderableWidget(Button.builder(
@@ -554,11 +589,54 @@ public class MaidRosterScreen extends Screen {
         this.chatSuffixBox.setEditable(canEditRange);
         this.chatSuffixBox.active = canEditRange;
 
+        this.voiceToggleBtn.visible = showRange;
+        this.voiceToggleBtn.active = canEditRange;
+        MaidRosterEntry selectedEntry = getSelectedEntry();
+        boolean voiceOn = selectedEntry == null || !selectedEntry.isPlayerMaid() || selectedEntry.voiceEnabled();
+        this.voiceToggleBtn.setMessage(Component.translatable(
+                voiceOn ? "gui.companion_contract.voice.btn_on" : "gui.companion_contract.voice.btn_off"
+        ));
+
+        boolean canToggleFriendlyFire = canEditRange && selectedEntry != null && !selectedEntry.isSelfContract();
+        this.friendlyFireBtn.visible = showRange;
+        this.friendlyFireBtn.active = canToggleFriendlyFire;
+        boolean ffProtected = selectedEntry == null || !selectedEntry.isPlayerMaid() || selectedEntry.friendlyFireProtected();
+        if (canToggleFriendlyFire) {
+            this.friendlyFireBtn.setMessage(Component.translatable(
+                    ffProtected ? "gui.companion_contract.roster.ff_off" : "gui.companion_contract.roster.ff_on"
+            ).withStyle(ffProtected ? ChatFormatting.GREEN : ChatFormatting.RED));
+        } else {
+            this.friendlyFireBtn.setMessage(Component.translatable("gui.companion_contract.roster.ff_off"));
+        }
+
         this.applyBtn.visible = showRange;
         this.applyBtn.active = canEditRange;
 
         this.viewDiaryBtn.visible = showRange;
         this.viewDiaryBtn.active = canEditRange;
+
+        boolean hasAnyPendingWish = false;
+        for (MaidRosterEntry e : this.allMaids) {
+            if (e.isPlayerMaid() && e.pendingWishCount() > 0) {
+                hasAnyPendingWish = true;
+                break;
+            }
+        }
+        boolean hasAnyPlayerMaid = false;
+        for (MaidRosterEntry e : this.allMaids) {
+            if (e.isPlayerMaid()) {
+                hasAnyPlayerMaid = true;
+                break;
+            }
+        }
+        this.viewWishBtn.visible = showRange;
+        this.viewWishBtn.active = showRange && hasAnyPlayerMaid;
+        boolean highlightStar = (selectedEntry != null && selectedEntry.isPlayerMaid() && selectedEntry.pendingWishCount() > 0)
+                || hasAnyPendingWish;
+        this.viewWishBtn.setMessage(highlightStar
+                ? Component.literal("★").withStyle(ChatFormatting.GOLD)
+                        .append(Component.translatable("gui.companion_contract.roster.view_wish_short").withStyle(ChatFormatting.RESET))
+                : Component.translatable("gui.companion_contract.roster.view_wish_short"));
 
         // HUD settings entry button is always enabled regardless of whether a maid is selected
         this.hudSettingsBtn.visible = showRange;
@@ -594,6 +672,15 @@ public class MaidRosterScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // Right-click on Voice button cycles Touhou Little Maid sound packs & plays a preview
+        if (button == 1
+                && this.voiceToggleBtn != null
+                && this.voiceToggleBtn.visible
+                && this.voiceToggleBtn.active
+                && this.voiceToggleBtn.isMouseOver(mouseX, mouseY)) {
+            cycleSelectedMaidSoundPack();
+            return true;
+        }
         if (button == 0) {
             int left = (this.width - BOOK_WIDTH) / 2;
             int top = (this.height - BOOK_HEIGHT) / 2;
@@ -875,8 +962,15 @@ public class MaidRosterScreen extends Screen {
                 int btnX = getReleaseBtnX(leftPageX);
                 boolean showRemote = hasRemoteBackpackButton(entry);
                 int buttonsLeftEdge = showRemote ? getRemoteBtnX(leftPageX) : btnX;
-                int maxNameW = Math.max(10, buttonsLeftEdge - nameX - 3);
-                guiGraphics.drawString(this.font, clipText(entry.maidName(), maxNameW), nameX, rowY + 5, INK_DARK, false);
+                boolean hasWishStar = entry.isPlayerMaid() && entry.pendingWishCount() > 0;
+                int starReserve = hasWishStar ? (this.font.width("★") + 2) : 0;
+                int maxNameW = Math.max(10, buttonsLeftEdge - nameX - 3 - starReserve);
+                String drawnName = clipText(entry.maidName(), maxNameW);
+                guiGraphics.drawString(this.font, drawnName, nameX, rowY + 5, INK_DARK, false);
+                if (hasWishStar) {
+                    int starX = nameX + this.font.width(drawnName) + 2;
+                    guiGraphics.drawString(this.font, "★", starX, rowY + 5, 0xD48806, false);
+                }
 
                 if (showRemote) {
                     int remX = getRemoteBtnX(leftPageX);
@@ -1171,6 +1265,12 @@ public class MaidRosterScreen extends Screen {
                             Component.translatable(entry.rangeMode().getTranslationKey()),
                             entry.rangeRadius());
                     lines.add(Component.translatable("gui.companion_contract.roster.tooltip.range", modeText));
+                    if (entry.pendingWishCount() > 0) {
+                        lines.add(Component.translatable(
+                                "gui.companion_contract.roster.tooltip.pending_wishes",
+                                entry.pendingWishCount()
+                        ).withStyle(ChatFormatting.GOLD));
+                    }
                 }
                 guiGraphics.renderComponentTooltip(this.font, lines, mouseX, mouseY);
                 return;
@@ -1186,6 +1286,41 @@ public class MaidRosterScreen extends Screen {
                         Component.translatable("gui.companion_contract.roster.dimension_label", dimStr),
                         mouseX, mouseY
                 );
+            } else if (this.voiceToggleBtn != null && this.voiceToggleBtn.visible && this.voiceToggleBtn.isHovered()) {
+                MaidRosterEntry sel = getSelectedEntry();
+                String packId = (sel != null && sel.isPlayerMaid()) ? sel.soundPackId() : "";
+                boolean ttsReady = this.serverTtsReady;
+                List<Component> tips = new ArrayList<>();
+                tips.add(Component.translatable(
+                        "gui.companion_contract.voice.tooltip_pack",
+                        PlayerMaidVoiceClient.getSoundPackDisplayName(packId)
+                ).withStyle(ChatFormatting.GOLD));
+                tips.add(Component.translatable(ttsReady
+                        ? "gui.companion_contract.voice.tooltip_tts_ready"
+                        : "gui.companion_contract.voice.tooltip_tts_fallback")
+                        .withStyle(ttsReady ? ChatFormatting.GREEN : ChatFormatting.GRAY));
+                tips.add(Component.translatable("gui.companion_contract.voice.tooltip_hint")
+                        .withStyle(ChatFormatting.AQUA));
+                guiGraphics.renderComponentTooltip(this.font, tips, mouseX, mouseY);
+            } else if (this.friendlyFireBtn != null && this.friendlyFireBtn.visible && this.friendlyFireBtn.isHovered()) {
+                MaidRosterEntry sel = getSelectedEntry();
+                List<Component> tips = new ArrayList<>();
+                if (sel != null && sel.isSelfContract()) {
+                    tips.add(Component.translatable("gui.companion_contract.roster.ff_tooltip_self")
+                            .withStyle(ChatFormatting.GRAY));
+                } else if (sel == null || !sel.isPlayerMaid()) {
+                    tips.add(Component.translatable("gui.companion_contract.roster.ff_tooltip_tlm")
+                            .withStyle(ChatFormatting.GRAY));
+                } else {
+                    boolean ffProtected = sel.friendlyFireProtected();
+                    tips.add(Component.translatable(ffProtected
+                            ? "gui.companion_contract.roster.ff_tooltip_protected"
+                            : "gui.companion_contract.roster.ff_tooltip_unprotected")
+                            .withStyle(ffProtected ? ChatFormatting.GREEN : ChatFormatting.RED));
+                    tips.add(Component.translatable("gui.companion_contract.roster.ff_tooltip_hint")
+                            .withStyle(ChatFormatting.AQUA));
+                }
+                guiGraphics.renderComponentTooltip(this.font, tips, mouseX, mouseY);
             } else if (this.chatSuffixBox.isHovered() && isEditablePlayerMaidSelected()) {
                 guiGraphics.renderTooltip(
                         this.font,
@@ -1265,6 +1400,51 @@ public class MaidRosterScreen extends Screen {
         String ellipsis = "...";
         int ellipsisWidth = this.font.width(ellipsis);
         return this.font.plainSubstrByWidth(text, Math.max(0, maxWidth - ellipsisWidth)) + ellipsis;
+    }
+
+    private void toggleSelectedMaidVoice() {
+        MaidRosterEntry entry = getSelectedEntry();
+        if (entry == null || !entry.isPlayerMaid()) {
+            return;
+        }
+        boolean nextEnabled = !entry.voiceEnabled();
+        String packId = entry.soundPackId();
+        replaceRosterEntry(entry.withVoiceSettings(nextEnabled, packId));
+        ModNetwork.sendToServer(new UpdateMaidVoicePacket(entry.maidUuid(), nextEnabled, packId));
+        updateWidgetStates();
+    }
+
+    private void toggleSelectedMaidFriendlyFire() {
+        MaidRosterEntry entry = getSelectedEntry();
+        if (entry == null || !entry.isPlayerMaid() || entry.isSelfContract()) {
+            return;
+        }
+        boolean nextProtected = !entry.friendlyFireProtected();
+        replaceRosterEntry(entry.withFriendlyFireProtected(nextProtected));
+        ModNetwork.sendToServer(new UpdateMaidFriendlyFirePacket(entry.maidUuid(), nextProtected));
+        updateWidgetStates();
+    }
+
+    private void cycleSelectedMaidSoundPack() {
+        MaidRosterEntry entry = getSelectedEntry();
+        if (entry == null || !entry.isPlayerMaid()) {
+            return;
+        }
+        playClickSound();
+        String nextPack = PlayerMaidVoiceClient.cycleNextSoundPackId(entry.soundPackId());
+        replaceRosterEntry(entry.withVoiceSettings(entry.voiceEnabled(), nextPack));
+        ModNetwork.sendToServer(new UpdateMaidVoicePacket(entry.maidUuid(), entry.voiceEnabled(), nextPack));
+        PlayerMaidVoiceClient.previewSoundPack(nextPack);
+        updateWidgetStates();
+    }
+
+    private void replaceRosterEntry(MaidRosterEntry updated) {
+        for (int i = 0; i < this.allMaids.size(); i++) {
+            if (this.allMaids.get(i).maidUuid().equals(updated.maidUuid())) {
+                this.allMaids.set(i, updated);
+                return;
+            }
+        }
     }
 
     @Override

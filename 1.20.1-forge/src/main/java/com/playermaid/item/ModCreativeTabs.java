@@ -25,6 +25,24 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.RELEASE_CONTRACT.get());
                         output.accept(ModItems.MAID_ROSTER.get());
                         output.accept(ModItems.TEATIME_DIARY.get());
+                        output.accept(ModItems.STAR_WISH_EMA.get());
+
+                        output.accept(ModItems.CONTRACT_MASTER_HELMET.get());
+                        output.accept(ModItems.CONTRACT_MASTER_CHESTPLATE.get());
+                        output.accept(ModItems.CONTRACT_MASTER_LEGGINGS.get());
+                        output.accept(ModItems.CONTRACT_MASTER_BOOTS.get());
+
+                        output.accept(ModItems.OATH_MAID_HELMET.get());
+                        output.accept(ModItems.OATH_MAID_CAT_HELMET.get());
+                        output.accept(ModItems.OATH_MAID_CHESTPLATE.get());
+                        output.accept(ModItems.OATH_MAID_LEGGINGS.get());
+                        output.accept(ModItems.OATH_MAID_BOOTS.get());
+
+                        output.accept(ModItems.WATER_MIRROR_HELMET.get());
+                        output.accept(ModItems.WATER_MIRROR_CAT_HELMET.get());
+                        output.accept(ModItems.WATER_MIRROR_CHESTPLATE.get());
+                        output.accept(ModItems.WATER_MIRROR_LEGGINGS.get());
+                        output.accept(ModItems.WATER_MIRROR_BOOTS.get());
                     })
                     .build()
     );

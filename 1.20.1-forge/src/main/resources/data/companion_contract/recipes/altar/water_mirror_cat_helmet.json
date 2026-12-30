@@ -1,0 +1,33 @@
+{
+    "type":  "touhou_little_maid:altar_crafting",
+    "output":  {
+                   "type":  "minecraft:item",
+                   "nbt":  {
+                               "Item":  {
+                                            "id":  "companion_contract:water_mirror_cat_helmet",
+                                            "Count":  1
+                                        }
+                           }
+               },
+    "power":  0.5,
+    "ingredients":  [
+                        {
+                            "item":  "minecraft:netherite_helmet"
+                        },
+                        {
+                            "item":  "minecraft:prismarine_shard"
+                        },
+                        {
+                            "item":  "minecraft:prismarine_shard"
+                        },
+                        {
+                            "item":  "minecraft:prismarine_crystals"
+                        },
+                        {
+                            "item":  "minecraft:light_blue_wool"
+                        },
+                        {
+                            "item":  "minecraft:amethyst_shard"
+                        }
+                    ]
+}

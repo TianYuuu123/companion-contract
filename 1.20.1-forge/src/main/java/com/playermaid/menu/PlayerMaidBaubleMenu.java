@@ -7,6 +7,7 @@ import com.playermaid.capability.PlayerMaidCapability;
 import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.item.ModItems;
 import com.playermaid.relation.MaidRelationManager;
+import com.playermaid.voice.PlayerMaidVoiceManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
@@ -52,9 +53,13 @@ public class PlayerMaidBaubleMenu extends AbstractPlayerMaidMenu {
                 maidPlayer,
                 new ExtraMenuData(
                         maidPlayer != null ? maidPlayer.getId() : -1,
+                        maidPlayer != null ? maidPlayer.getUUID() : null,
                         maidPlayer != null ? maidPlayer.getGameProfile().getName() : "-",
-                        "",
-                        maidPlayer != null && MaidRelationManager.isSelfContract(maidPlayer)
+                        maidPlayer != null ? MaidRelationManager.getRelation(maidPlayer).masterName() : "",
+                        maidPlayer != null && MaidRelationManager.isSelfContract(maidPlayer),
+                        maidPlayer == null || MaidRelationManager.getRelation(maidPlayer).voiceEnabled(),
+                        maidPlayer != null ? MaidRelationManager.getRelation(maidPlayer).soundPackId() : "",
+                        PlayerMaidVoiceManager.hasAvailableTtsSite()
                 )
         );
     }

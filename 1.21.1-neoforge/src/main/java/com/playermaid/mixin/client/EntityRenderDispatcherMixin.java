@@ -2,6 +2,7 @@ package com.playermaid.mixin.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.playermaid.client.render.PlayerMaidEmojiRenderer;
+import com.playermaid.client.render.PlayerMaidTextBubbleRenderer;
 import com.playermaid.compat.maidspell.MaidSpellClientCompat;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -66,6 +67,7 @@ public abstract class EntityRenderDispatcherMixin {
         if (entity instanceof Player player) {
             if (this.shouldRenderShadow) {
                 PlayerMaidEmojiRenderer.renderForPlayer(player, partialTicks, poseStack, buffer);
+                PlayerMaidTextBubbleRenderer.renderForPlayer(player, partialTicks, poseStack, buffer);
             }
             if (MaidSpellCompat.isLoaded()) {
                 MaidSpellClientCompat.renderFallbackHalo(player, partialTicks, poseStack, buffer);

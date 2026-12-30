@@ -10,9 +10,11 @@ import com.playermaid.client.gui.ContractRequestScreen;
 import com.playermaid.client.gui.GomokuGameScreen;
 import com.playermaid.client.gui.MaidDiaryScreen;
 import com.playermaid.client.gui.MaidRosterScreen;
+import com.playermaid.client.gui.StarWishScreen;
 import com.playermaid.client.gui.WChessGameScreen;
 import com.playermaid.client.render.PlayerMaidEmojiRenderer;
 import com.playermaid.client.render.WaterMirrorRenderer;
+import com.playermaid.client.sound.PlayerMaidVoiceClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.resources.ResourceLocation;
@@ -74,6 +76,21 @@ public final class ClientPacketHandlers {
 
     public static void clearRelationCache() {
         CLIENT_RELATION_CACHE.clear();
+    }
+
+    public static boolean hasCachedPlayerMaidForMaster(UUID masterUuid) {
+        if (masterUuid == null) {
+            return false;
+        }
+        for (Map.Entry<UUID, MaidRelationData> entry : CLIENT_RELATION_CACHE.entrySet()) {
+            UUID maidUuid = entry.getKey();
+            MaidRelationData rel = entry.getValue();
+            if (maidUuid != null && !maidUuid.equals(masterUuid) && rel != null
+                    && rel.masterUuid().map(masterUuid::equals).orElse(false)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void handleSyncMaidRelation(SyncMaidRelationPacket packet) {
@@ -182,6 +199,24 @@ public final class ClientPacketHandlers {
         } else {
             net.minecraft.client.gui.screens.Screen parent = mc.screen instanceof MaidRosterScreen ? mc.screen : null;
             mc.setScreen(new MaidDiaryScreen(packet, parent));
+        }
+    }
+
+    public static void handleSyncMaidVoiceBubble(SyncMaidVoiceBubblePacket packet) {
+        PlayerMaidVoiceClient.handleVoiceBubble(packet);
+    }
+
+    public static void handleSyncMaidTtsAudio(SyncMaidTtsAudioPacket packet) {
+        PlayerMaidVoiceClient.handleTtsAudio(packet);
+    }
+
+    public static void handleOpenWishScreen(OpenWishScreenPacket packet) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof StarWishScreen wishScreen) {
+            wishScreen.refreshData(packet);
+        } else {
+            net.minecraft.client.gui.screens.Screen parent = mc.screen instanceof MaidRosterScreen ? mc.screen : null;
+            mc.setScreen(new StarWishScreen(packet, parent));
         }
     }
 }

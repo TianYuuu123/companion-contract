@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -287,6 +288,12 @@ public final class TaCZCompatInner {
             }
             Entity hurt = event.getHurtEntity();
             if (hurt == null) {
+                return;
+            }
+            if (hurt instanceof Player targetPlayer && MaidRelationManager.isMasterMaidPair(shooter, targetPlayer)) {
+                if (MaidRelationManager.isMasterMaidFriendlyFireProtected(shooter, targetPlayer)) {
+                    event.setCanceled(true);
+                }
                 return;
             }
             MaidRelationData relation = MaidRelationManager.getRelation(shooter);

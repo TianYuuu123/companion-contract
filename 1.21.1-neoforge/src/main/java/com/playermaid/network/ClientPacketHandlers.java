@@ -5,6 +5,7 @@ import com.playermaid.attachment.ModAttachments;
 import com.playermaid.client.MaidSpellClientCache;
 import com.playermaid.client.render.PlayerMaidEmojiRenderer;
 import com.playermaid.client.render.WaterMirrorRenderer;
+import com.playermaid.client.sound.PlayerMaidVoiceClient;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.client.gui.AbstractBoardGameScreen;
 import com.playermaid.client.gui.BoardGameInviteScreen;
@@ -13,6 +14,7 @@ import com.playermaid.client.gui.ContractRequestScreen;
 import com.playermaid.client.gui.GomokuGameScreen;
 import com.playermaid.client.gui.MaidDiaryScreen;
 import com.playermaid.client.gui.MaidRosterScreen;
+import com.playermaid.client.gui.StarWishScreen;
 import com.playermaid.client.gui.WChessGameScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -79,6 +81,21 @@ public final class ClientPacketHandlers {
 
     public static void clearRelationCache() {
         CLIENT_RELATION_CACHE.clear();
+    }
+
+    public static boolean hasCachedPlayerMaidForMaster(UUID masterUuid) {
+        if (masterUuid == null) {
+            return false;
+        }
+        for (Map.Entry<UUID, MaidRelationData> entry : CLIENT_RELATION_CACHE.entrySet()) {
+            UUID maidUuid = entry.getKey();
+            MaidRelationData rel = entry.getValue();
+            if (maidUuid != null && !maidUuid.equals(masterUuid) && rel != null
+                    && rel.masterUuid().map(masterUuid::equals).orElse(false)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void handleSyncMaidRelation(SyncMaidRelationPayload payload) {
@@ -176,6 +193,14 @@ public final class ClientPacketHandlers {
         PlayerMaidEmojiRenderer.showEmoji(payload);
     }
 
+    public static void handleSyncMaidVoiceBubble(SyncMaidVoiceBubblePayload payload) {
+        PlayerMaidVoiceClient.handleVoiceBubble(payload);
+    }
+
+    public static void handleSyncMaidTtsAudio(SyncMaidTtsAudioPayload payload) {
+        PlayerMaidVoiceClient.handleTtsAudio(payload);
+    }
+
     public static void handleOpenMaidDiary(OpenMaidDiaryPayload payload) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof MaidDiaryScreen diaryScreen && diaryScreen.isForMaid(payload.maidUuid())) {
@@ -183,6 +208,16 @@ public final class ClientPacketHandlers {
         } else {
             net.minecraft.client.gui.screens.Screen parent = mc.screen instanceof MaidRosterScreen ? mc.screen : null;
             mc.setScreen(new MaidDiaryScreen(payload, parent));
+        }
+    }
+
+    public static void handleOpenWishScreen(OpenWishScreenPayload payload) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof StarWishScreen wishScreen) {
+            wishScreen.refreshData(payload);
+        } else {
+            net.minecraft.client.gui.screens.Screen parent = mc.screen instanceof MaidRosterScreen ? mc.screen : null;
+            mc.setScreen(new StarWishScreen(payload, parent));
         }
     }
 }

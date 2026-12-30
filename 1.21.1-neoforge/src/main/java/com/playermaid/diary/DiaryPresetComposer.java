@@ -310,6 +310,16 @@ public final class DiaryPresetComposer {
             candidates.add(Component.translatable("diary.companion_contract.inter.away." + (1 + rng.nextInt(2)), masterName));
         }
 
+        if (log.wishFulfilledCount > 0) {
+            if (selfContract) {
+                candidates.add(Component.translatable("diary.companion_contract.inter.wish_fulfilled_self.1"));
+            } else {
+                candidates.add(Component.translatable("diary.companion_contract.inter.wish_fulfilled." + (1 + rng.nextInt(3)), masterName));
+            }
+        } else if (log.wishExpiredCount > 0) {
+            candidates.add(Component.translatable("diary.companion_contract.inter.wish_expired." + (1 + rng.nextInt(2))));
+        }
+
         if (candidates.isEmpty()) {
             return null;
         }

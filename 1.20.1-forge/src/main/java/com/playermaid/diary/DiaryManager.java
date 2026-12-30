@@ -656,6 +656,23 @@ public final class DiaryManager {
         }
     }
 
+    public static void onWishFulfilled(ServerPlayer maid, String wishContent) {
+        DailyActivityLog log = activeLog(maid, true);
+        if (log != null) {
+            log.wishFulfilledCount++;
+            if (wishContent != null && !wishContent.isBlank()) {
+                log.lastFulfilledWish = wishContent.trim();
+            }
+        }
+    }
+
+    public static void onWishExpired(ServerPlayer maid) {
+        DailyActivityLog log = activeLog(maid, true);
+        if (log != null) {
+            log.wishExpiredCount++;
+        }
+    }
+
     // ==================== VIEWER PERMISSION, SYNC & ACTIONS ====================
 
     public static boolean canViewerAccessDiary(MinecraftServer server, ServerPlayer viewer, UUID targetMaidUuid) {

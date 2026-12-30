@@ -20,7 +20,8 @@ public record OpenMaidRosterPacket(
         List<MaidRosterEntry> playerMaids,
         boolean hasSelectedPos,
         BlockPos selectedPos,
-        ResourceLocation selectedDimension
+        ResourceLocation selectedDimension,
+        boolean serverTtsReady
 ) {
 
     public void encode(FriendlyByteBuf buf) {
@@ -32,6 +33,7 @@ public record OpenMaidRosterPacket(
         buf.writeBoolean(this.hasSelectedPos);
         buf.writeBlockPos(this.selectedPos);
         buf.writeResourceLocation(this.selectedDimension);
+        buf.writeBoolean(this.serverTtsReady);
     }
 
     public static OpenMaidRosterPacket decode(FriendlyByteBuf buf) {
@@ -44,7 +46,10 @@ public record OpenMaidRosterPacket(
         boolean hasSelectedPos = buf.readBoolean();
         BlockPos selectedPos = buf.readBlockPos();
         ResourceLocation selectedDimension = buf.readResourceLocation();
-        return new OpenMaidRosterPacket(tlmMaidCount, entries, hasSelectedPos, selectedPos, selectedDimension);
+        boolean serverTtsReady = buf.readBoolean();
+        return new OpenMaidRosterPacket(
+                tlmMaidCount, entries, hasSelectedPos, selectedPos, selectedDimension, serverTtsReady
+        );
     }
 
     public void handle(Supplier<NetworkEvent.Context> contextSupplier) {

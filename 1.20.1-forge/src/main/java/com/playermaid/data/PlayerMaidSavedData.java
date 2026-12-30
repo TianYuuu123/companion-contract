@@ -45,7 +45,10 @@ public class PlayerMaidSavedData extends SavedData {
             ResourceLocation anchorDimension,
             boolean pendingRangeUpdate,
             String chatSuffix,
-            int favorability
+            int favorability,
+            boolean voiceEnabled,
+            String soundPackId,
+            boolean friendlyFireProtected
     ) {
         public MaidEntry {
             maidName = maidName == null ? "" : maidName;
@@ -55,6 +58,7 @@ public class PlayerMaidSavedData extends SavedData {
             anchorDimension = anchorDimension == null ? MaidRelationData.DEFAULT_ANCHOR_DIMENSION : anchorDimension;
             chatSuffix = MaidRelationData.sanitizeChatSuffix(chatSuffix);
             favorability = MaidRelationData.clampFavorability(favorability);
+            soundPackId = MaidRelationData.sanitizeSoundPackId(soundPackId);
         }
 
         public MaidEntry withRange(
@@ -75,7 +79,10 @@ public class PlayerMaidSavedData extends SavedData {
                     dimension,
                     pending,
                     MaidRelationData.sanitizeChatSuffix(newChatSuffix),
-                    this.favorability
+                    this.favorability,
+                    this.voiceEnabled,
+                    this.soundPackId,
+                    this.friendlyFireProtected
             );
         }
 
@@ -90,7 +97,46 @@ public class PlayerMaidSavedData extends SavedData {
                     this.anchorDimension,
                     this.pendingRangeUpdate,
                     this.chatSuffix,
-                    MaidRelationData.clampFavorability(newFavorability)
+                    MaidRelationData.clampFavorability(newFavorability),
+                    this.voiceEnabled,
+                    this.soundPackId,
+                    this.friendlyFireProtected
+            );
+        }
+
+        public MaidEntry withVoiceSettings(boolean newVoiceEnabled, @Nullable String newSoundPackId, boolean pending) {
+            return new MaidEntry(
+                    this.maidUuid,
+                    this.masterUuid,
+                    this.maidName,
+                    this.rangeMode,
+                    this.rangeRadius,
+                    this.anchorPos,
+                    this.anchorDimension,
+                    pending || this.pendingRangeUpdate,
+                    this.chatSuffix,
+                    this.favorability,
+                    newVoiceEnabled,
+                    MaidRelationData.sanitizeSoundPackId(newSoundPackId),
+                    this.friendlyFireProtected
+            );
+        }
+
+        public MaidEntry withFriendlyFireProtected(boolean newProtected, boolean pending) {
+            return new MaidEntry(
+                    this.maidUuid,
+                    this.masterUuid,
+                    this.maidName,
+                    this.rangeMode,
+                    this.rangeRadius,
+                    this.anchorPos,
+                    this.anchorDimension,
+                    pending || this.pendingRangeUpdate,
+                    this.chatSuffix,
+                    this.favorability,
+                    this.voiceEnabled,
+                    this.soundPackId,
+                    newProtected
             );
         }
 
@@ -108,6 +154,9 @@ public class PlayerMaidSavedData extends SavedData {
             tag.putBoolean("PendingRangeUpdate", this.pendingRangeUpdate);
             tag.putString("ChatSuffix", this.chatSuffix);
             tag.putInt("Favorability", this.favorability);
+            tag.putBoolean("VoiceEnabled", this.voiceEnabled);
+            tag.putString("SoundPackId", this.soundPackId);
+            tag.putBoolean("FriendlyFireProtected", this.friendlyFireProtected);
             return tag;
         }
 
@@ -139,7 +188,16 @@ public class PlayerMaidSavedData extends SavedData {
             int favorability = tag.contains("Favorability", Tag.TAG_INT)
                     ? MaidRelationData.clampFavorability(tag.getInt("Favorability"))
                     : MaidRelationData.MIN_FAVORABILITY;
-            return new MaidEntry(maidUuid, masterUuid, maidName, mode, radius, pos, dim, pending, chatSuffix, favorability);
+            boolean voiceEnabled = !tag.contains("VoiceEnabled") || tag.getBoolean("VoiceEnabled");
+            String soundPackId = tag.contains("SoundPackId", Tag.TAG_STRING)
+                    ? MaidRelationData.sanitizeSoundPackId(tag.getString("SoundPackId"))
+                    : MaidRelationData.DEFAULT_SOUND_PACK_ID;
+            boolean friendlyFireProtected = !tag.contains("FriendlyFireProtected")
+                    || tag.getBoolean("FriendlyFireProtected");
+            return new MaidEntry(
+                    maidUuid, masterUuid, maidName, mode, radius, pos, dim,
+                    pending, chatSuffix, favorability, voiceEnabled, soundPackId, friendlyFireProtected
+            );
         }
     }
 
@@ -274,12 +332,76 @@ public class PlayerMaidSavedData extends SavedData {
             @Nullable String chatSuffix,
             int favorability
     ) {
+        MaidEntry existing = this.entries.get(maidUuid);
+        boolean existingVoice = existing != null ? existing.voiceEnabled() : MaidRelationData.DEFAULT_VOICE_ENABLED;
+        String existingPack = existing != null ? existing.soundPackId() : MaidRelationData.DEFAULT_SOUND_PACK_ID;
+        putMaid(maidUuid, masterUuid, maidName, mode, radius, anchorPos, anchorDimension,
+                pendingRangeUpdate, chatSuffix, favorability, existingVoice, existingPack);
+    }
+
+    public void putMaid(
+            UUID maidUuid,
+            UUID masterUuid,
+            String maidName,
+            MaidRangeMode mode,
+            int radius,
+            BlockPos anchorPos,
+            ResourceLocation anchorDimension,
+            boolean pendingRangeUpdate,
+            @Nullable String chatSuffix,
+            int favorability,
+            boolean voiceEnabled,
+            @Nullable String soundPackId
+    ) {
+        MaidEntry existing = this.entries.get(maidUuid);
+        boolean existingFf = existing != null
+                ? existing.friendlyFireProtected()
+                : MaidRelationData.DEFAULT_FRIENDLY_FIRE_PROTECTED;
+        putMaid(maidUuid, masterUuid, maidName, mode, radius, anchorPos, anchorDimension,
+                pendingRangeUpdate, chatSuffix, favorability, voiceEnabled, soundPackId, existingFf);
+    }
+
+    public void putMaid(
+            UUID maidUuid,
+            UUID masterUuid,
+            String maidName,
+            MaidRangeMode mode,
+            int radius,
+            BlockPos anchorPos,
+            ResourceLocation anchorDimension,
+            boolean pendingRangeUpdate,
+            @Nullable String chatSuffix,
+            int favorability,
+            boolean voiceEnabled,
+            @Nullable String soundPackId,
+            boolean friendlyFireProtected
+    ) {
         this.entries.put(maidUuid, new MaidEntry(
                 maidUuid, masterUuid, maidName, mode, radius, anchorPos, anchorDimension,
-                pendingRangeUpdate, chatSuffix, favorability
+                pendingRangeUpdate, chatSuffix, favorability, voiceEnabled, soundPackId, friendlyFireProtected
         ));
         this.pendingOfflineReleases.remove(maidUuid);
         this.setDirty();
+    }
+
+    public void updateFriendlyFireProtected(UUID maidUuid, boolean friendlyFireProtected, boolean pending) {
+        MaidEntry existing = this.entries.get(maidUuid);
+        if (existing != null) {
+            this.entries.put(maidUuid, existing.withFriendlyFireProtected(friendlyFireProtected, pending));
+            this.setDirty();
+        }
+    }
+
+    public void updateVoiceSettings(UUID maidUuid, boolean voiceEnabled, @Nullable String soundPackId) {
+        updateVoiceSettings(maidUuid, voiceEnabled, soundPackId, true);
+    }
+
+    public void updateVoiceSettings(UUID maidUuid, boolean voiceEnabled, @Nullable String soundPackId, boolean pending) {
+        MaidEntry existing = this.entries.get(maidUuid);
+        if (existing != null) {
+            this.entries.put(maidUuid, existing.withVoiceSettings(voiceEnabled, soundPackId, pending));
+            this.setDirty();
+        }
     }
 
     public void updateFavorability(UUID maidUuid, int favorability) {

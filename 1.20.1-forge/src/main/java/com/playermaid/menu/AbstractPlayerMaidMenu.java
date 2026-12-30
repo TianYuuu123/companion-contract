@@ -1,8 +1,10 @@
 package com.playermaid.menu;
 
+import com.playermaid.capability.MaidRelationData;
 import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTask;
+import com.playermaid.voice.PlayerMaidVoiceManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -15,6 +17,8 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.UUID;
 
 /**
  * Shared base menu for player-maid screens (main inventory and bauble tabs),
@@ -31,17 +35,31 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
     private static final int DATA_ARMOR_VALUE = 3;
     private static final int DATA_TASK_ORDINAL = 4;
     private static final int DATA_FAVORABILITY = 5;
-    private static final int DATA_COUNT = 6;
+    private static final int DATA_VOICE_ENABLED = 6;
+    private static final int DATA_SERVER_TTS_READY = 7;
+    private static final int DATA_COUNT = 8;
 
-    public record ExtraMenuData(int entityId, String maidName, String masterName, boolean selfContract) {
+    public record ExtraMenuData(
+            int entityId,
+            @Nullable UUID maidUuid,
+            String maidName,
+            String masterName,
+            boolean selfContract,
+            boolean voiceEnabled,
+            String soundPackId,
+            boolean serverTtsReady
+    ) {
     }
 
     @Nullable
     protected final Player maidPlayer;
     protected final int maidEntityId;
+    @Nullable
+    private final UUID fallbackMaidUuid;
     private final String fallbackMaidName;
     private final String fallbackMasterName;
     private final boolean fallbackSelfContract;
+    private final String fallbackSoundPackId;
     private final ContainerData syncedStats;
 
     protected AbstractPlayerMaidMenu(MenuType<?> menuType, int containerId, @Nullable Player maidPlayer) {
@@ -50,9 +68,13 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
                 containerId,
                 maidPlayer,
                 maidPlayer != null ? maidPlayer.getId() : -1,
+                maidPlayer != null ? maidPlayer.getUUID() : null,
                 maidPlayer != null ? maidPlayer.getGameProfile().getName() : "-",
                 maidPlayer != null ? MaidRelationManager.getRelation(maidPlayer).masterName() : "-",
-                maidPlayer != null && MaidRelationManager.isSelfContract(maidPlayer)
+                maidPlayer != null && MaidRelationManager.isSelfContract(maidPlayer),
+                maidPlayer == null || MaidRelationManager.getRelation(maidPlayer).voiceEnabled(),
+                maidPlayer != null ? MaidRelationManager.getRelation(maidPlayer).soundPackId() : MaidRelationData.DEFAULT_SOUND_PACK_ID,
+                PlayerMaidVoiceManager.hasAvailableTtsSite()
         );
     }
 
@@ -62,7 +84,19 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
             @Nullable Player maidPlayer,
             ExtraMenuData extra
     ) {
-        this(menuType, containerId, maidPlayer, extra.entityId(), extra.maidName(), extra.masterName(), extra.selfContract());
+        this(
+                menuType,
+                containerId,
+                maidPlayer,
+                extra.entityId(),
+                extra.maidUuid(),
+                extra.maidName(),
+                extra.masterName(),
+                extra.selfContract(),
+                extra.voiceEnabled(),
+                extra.soundPackId(),
+                extra.serverTtsReady()
+        );
     }
 
     private AbstractPlayerMaidMenu(
@@ -70,16 +104,22 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
             int containerId,
             @Nullable Player maidPlayer,
             int maidEntityId,
+            @Nullable UUID fallbackMaidUuid,
             String fallbackMaidName,
             String fallbackMasterName,
-            boolean fallbackSelfContract
+            boolean fallbackSelfContract,
+            boolean fallbackVoiceEnabled,
+            String fallbackSoundPackId,
+            boolean fallbackServerTtsReady
     ) {
         super(menuType, containerId);
         this.maidPlayer = maidPlayer;
         this.maidEntityId = maidEntityId;
+        this.fallbackMaidUuid = fallbackMaidUuid;
         this.fallbackMaidName = (fallbackMaidName == null || fallbackMaidName.isEmpty()) ? "-" : fallbackMaidName;
         this.fallbackMasterName = (fallbackMasterName == null || fallbackMasterName.isEmpty()) ? "-" : fallbackMasterName;
         this.fallbackSelfContract = fallbackSelfContract;
+        this.fallbackSoundPackId = MaidRelationData.sanitizeSoundPackId(fallbackSoundPackId);
 
         if (maidPlayer != null && !maidPlayer.level().isClientSide()) {
             this.syncedStats = new ContainerData() {
@@ -92,6 +132,8 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
                         case DATA_ARMOR_VALUE -> maidPlayer.getArmorValue();
                         case DATA_TASK_ORDINAL -> MaidRelationManager.getRelation(maidPlayer).task().ordinal();
                         case DATA_FAVORABILITY -> MaidRelationManager.getRelation(maidPlayer).favorability();
+                        case DATA_VOICE_ENABLED -> MaidRelationManager.getRelation(maidPlayer).voiceEnabled() ? 1 : 0;
+                        case DATA_SERVER_TTS_READY -> PlayerMaidVoiceManager.hasAvailableTtsSite() ? 1 : 0;
                         default -> 0;
                     };
                 }
@@ -115,24 +157,39 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
                 this.syncedStats.set(DATA_ARMOR_VALUE, maidPlayer.getArmorValue());
                 this.syncedStats.set(DATA_TASK_ORDINAL, MaidRelationManager.getRelation(maidPlayer).task().ordinal());
                 this.syncedStats.set(DATA_FAVORABILITY, MaidRelationManager.getRelation(maidPlayer).favorability());
+                this.syncedStats.set(DATA_VOICE_ENABLED, MaidRelationManager.getRelation(maidPlayer).voiceEnabled() ? 1 : 0);
+            } else {
+                this.syncedStats.set(DATA_VOICE_ENABLED, fallbackVoiceEnabled ? 1 : 0);
             }
+            this.syncedStats.set(DATA_SERVER_TTS_READY, fallbackServerTtsReady ? 1 : 0);
         }
         this.addDataSlots(this.syncedStats);
     }
 
     public static void writeExtraData(FriendlyByteBuf buf, Player maid) {
+        MaidRelationData rel = MaidRelationManager.getRelation(maid);
         buf.writeVarInt(maid.getId());
+        buf.writeUUID(maid.getUUID());
         buf.writeUtf(maid.getGameProfile().getName());
-        buf.writeUtf(MaidRelationManager.getRelation(maid).masterName());
+        buf.writeUtf(rel.masterName());
         buf.writeBoolean(MaidRelationManager.isSelfContract(maid));
+        buf.writeBoolean(rel.voiceEnabled());
+        buf.writeUtf(rel.soundPackId(), MaidRelationData.MAX_SOUND_PACK_ID_LENGTH);
+        buf.writeBoolean(PlayerMaidVoiceManager.hasAvailableTtsSite());
     }
 
     protected static ExtraMenuData readExtraData(FriendlyByteBuf buf) {
         int entityId = buf.readVarInt();
+        UUID maidUuid = buf.readUUID();
         String maidName = buf.readUtf();
         String masterName = buf.readUtf();
         boolean selfContract = buf.readBoolean();
-        return new ExtraMenuData(entityId, maidName, masterName, selfContract);
+        boolean voiceEnabled = buf.readBoolean();
+        String soundPackId = MaidRelationData.sanitizeSoundPackId(buf.readUtf(MaidRelationData.MAX_SOUND_PACK_ID_LENGTH));
+        boolean serverTtsReady = buf.readBoolean();
+        return new ExtraMenuData(
+                entityId, maidUuid, maidName, masterName, selfContract, voiceEnabled, soundPackId, serverTtsReady
+        );
     }
 
     @Nullable
@@ -161,6 +218,29 @@ public abstract class AbstractPlayerMaidMenu extends AbstractContainerMenu {
 
     public int getMaidEntityId() {
         return this.maidPlayer != null ? this.maidPlayer.getId() : this.maidEntityId;
+    }
+
+    @Nullable
+    public UUID getMaidUuid() {
+        return this.maidPlayer != null ? this.maidPlayer.getUUID() : this.fallbackMaidUuid;
+    }
+
+    public boolean isMaidVoiceEnabled() {
+        if (this.maidPlayer != null) {
+            return MaidRelationManager.getRelation(this.maidPlayer).voiceEnabled();
+        }
+        return this.syncedStats.get(DATA_VOICE_ENABLED) != 0;
+    }
+
+    public String getMaidSoundPackId() {
+        if (this.maidPlayer != null) {
+            return MaidRelationManager.getRelation(this.maidPlayer).soundPackId();
+        }
+        return this.fallbackSoundPackId;
+    }
+
+    public boolean isServerTtsReady() {
+        return this.syncedStats.get(DATA_SERVER_TTS_READY) != 0;
     }
 
     public String getMaidDisplayName() {

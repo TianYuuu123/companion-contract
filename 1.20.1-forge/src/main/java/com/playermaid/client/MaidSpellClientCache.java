@@ -9,6 +9,12 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class MaidSpellClientCache {
 
+    /**
+     * Halo style encoding shared via {@link com.playermaid.network.SyncMaidSpellStatePacket}:
+     * {@code < 0} = none, {@code 0..2} = Transmog Necklace, {@code 100..102} = Dream Cat Crystal 3-layer halo.
+     */
+    public static final int DREAM_HALO_OFFSET = 100;
+
     public record State(int haloStyle, boolean waterWalk, boolean lavaWalk) {
         public static final State EMPTY = new State(-1, false, false);
     }
@@ -16,6 +22,14 @@ public final class MaidSpellClientCache {
     private static final Map<Integer, State> STATES = new ConcurrentHashMap<>();
 
     private MaidSpellClientCache() {
+    }
+
+    public static boolean isDreamHalo(int haloStyle) {
+        return haloStyle >= DREAM_HALO_OFFSET;
+    }
+
+    public static int getDreamHaloIndex(int haloStyle) {
+        return Math.max(0, Math.min(2, haloStyle - DREAM_HALO_OFFSET));
     }
 
     public static void update(int entityId, int haloStyle, boolean waterWalk, boolean lavaWalk) {

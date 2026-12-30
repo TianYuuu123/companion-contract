@@ -148,5 +148,47 @@ public final class ModNetwork {
                 DiaryActionPayload.STREAM_CODEC,
                 DiaryActionPayload::handleServer
         );
+
+        registrar.playToServer(
+                UpdateMaidVoicePayload.TYPE,
+                UpdateMaidVoicePayload.STREAM_CODEC,
+                UpdateMaidVoicePayload::handleServer
+        );
+
+        registrar.playToClient(
+                SyncMaidVoiceBubblePayload.TYPE,
+                SyncMaidVoiceBubblePayload.STREAM_CODEC,
+                SyncMaidVoiceBubblePayload::handleClient
+        );
+
+        registrar.playToClient(
+                SyncMaidTtsAudioPayload.TYPE,
+                SyncMaidTtsAudioPayload.STREAM_CODEC,
+                SyncMaidTtsAudioPayload::handleClient
+        );
+
+        registrar.playToServer(
+                RequestOpenWishPayload.TYPE,
+                RequestOpenWishPayload.STREAM_CODEC,
+                RequestOpenWishPayload::handleServer
+        );
+
+        registrar.playToClient(
+                OpenWishScreenPayload.TYPE,
+                OpenWishScreenPayload.STREAM_CODEC,
+                OpenWishScreenPayload::handleClient
+        );
+
+        registrar.playToServer(
+                WishActionPayload.TYPE,
+                WishActionPayload.STREAM_CODEC,
+                WishActionPayload::handleServer
+        );
+
+        registrar.playToServer(
+                UpdateMaidFriendlyFirePayload.TYPE,
+                UpdateMaidFriendlyFirePayload.STREAM_CODEC,
+                UpdateMaidFriendlyFirePayload::handleServer
+        );
     }
 }

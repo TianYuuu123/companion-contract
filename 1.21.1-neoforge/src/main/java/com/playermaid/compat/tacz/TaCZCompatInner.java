@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -288,6 +289,21 @@ final class TaCZCompatInner {
             Entity hurt = event.getHurtEntity();
             if (hurt == null) {
                 return;
+            }
+            // Bidirectional master-maid friendly fire check (obeys per-maid toggle)
+            if (hurt instanceof Player victimPlayer && victimPlayer != shooter) {
+                if (MaidRelationManager.isSuperiorMaster(victimPlayer, shooter)) {
+                    if (MaidRelationManager.getRelation(shooter).friendlyFireProtected()) {
+                        event.setCanceled(true);
+                    }
+                    return;
+                }
+                if (MaidRelationManager.isSuperiorMaster(shooter, victimPlayer)) {
+                    if (MaidRelationManager.getRelation(victimPlayer).friendlyFireProtected()) {
+                        event.setCanceled(true);
+                    }
+                    return;
+                }
             }
             MaidRelationData relation = MaidRelationManager.getRelation(shooter);
             if (!relation.hasMaster()) {

@@ -1,6 +1,7 @@
 package com.playermaid.favorability;
 
 import com.playermaid.PlayerMaidMod;
+import com.playermaid.armor.CompanionArmorHandler;
 import com.playermaid.attachment.MaidRelationData;
 import com.playermaid.attachment.ModAttachments;
 import com.playermaid.data.PlayerMaidSavedData;
@@ -198,15 +199,15 @@ public final class FavorabilityManager {
         double targetHpBonus = relation.hasMaster() ? getHealthBonusByLevel(level) : 0.0D;
         double targetAtkBonus = relation.hasMaster() ? getAttackDamageBonusByLevel(level) : 0.0D;
 
-        syncTransientAddModifier(player.getAttribute(Attributes.MAX_HEALTH), MAX_HEALTH_MOD_ID, targetHpBonus);
-        syncTransientAddModifier(player.getAttribute(Attributes.ATTACK_DAMAGE), ATTACK_DAMAGE_MOD_ID, targetAtkBonus);
+        syncPermanentAddModifier(player.getAttribute(Attributes.MAX_HEALTH), MAX_HEALTH_MOD_ID, targetHpBonus);
+        syncPermanentAddModifier(player.getAttribute(Attributes.ATTACK_DAMAGE), ATTACK_DAMAGE_MOD_ID, targetAtkBonus);
 
         if (player.getHealth() > player.getMaxHealth()) {
             player.setHealth(player.getMaxHealth());
         }
     }
 
-    private static void syncTransientAddModifier(
+    private static void syncPermanentAddModifier(
             @Nullable AttributeInstance attr,
             ResourceLocation modifierId,
             double targetValue
@@ -214,20 +215,14 @@ public final class FavorabilityManager {
         if (attr == null) {
             return;
         }
-        AttributeModifier existing = attr.getModifier(modifierId);
         if (targetValue <= 0.0D) {
-            if (existing != null) {
-                attr.removeModifier(modifierId);
-            }
+            attr.removeModifier(modifierId);
             return;
         }
-        if (existing != null) {
-            if (Math.abs(existing.amount() - targetValue) < 1.0E-6D) {
-                return;
-            }
-            attr.removeModifier(modifierId);
-        }
-        attr.addTransientModifier(new AttributeModifier(
+        // Always replace via permanent modifier so max health persists across world reload
+        // and any legacy transient modifier is cleanly migrated
+        attr.removeModifier(modifierId);
+        attr.addPermanentModifier(new AttributeModifier(
                 modifierId,
                 targetValue,
                 AttributeModifier.Operation.ADD_VALUE
@@ -257,7 +252,10 @@ public final class FavorabilityManager {
         }
 
         long owTime = server.overworld().getGameTime();
-        if (!tryAcquireCooldown(maid.getUUID(), source.name(), owTime, source.cooldownTicks())) {
+        long effectiveCooldown = (source.delta() > 0 && CompanionArmorHandler.hasOathMaidFavorabilityCooldownBonus(maid))
+                ? Math.max(1L, Math.round(source.cooldownTicks() * 0.8D))
+                : source.cooldownTicks();
+        if (!tryAcquireCooldown(maid.getUUID(), source.name(), owTime, effectiveCooldown)) {
             return false;
         }
 
@@ -294,7 +292,10 @@ public final class FavorabilityManager {
             return false;
         }
         long owTime = server.overworld().getGameTime();
-        if (!tryAcquireCooldown(maid.getUUID(), FRAGRANT_COOLDOWN_KEY, owTime, FRAGRANT_BONUS_COOLDOWN_TICKS)) {
+        long effectiveCooldown = CompanionArmorHandler.hasOathMaidFavorabilityCooldownBonus(maid)
+                ? Math.max(1L, Math.round(FRAGRANT_BONUS_COOLDOWN_TICKS * 0.8D))
+                : FRAGRANT_BONUS_COOLDOWN_TICKS;
+        if (!tryAcquireCooldown(maid.getUUID(), FRAGRANT_COOLDOWN_KEY, owTime, effectiveCooldown)) {
             return false;
         }
         int oldFav = relation.favorability();

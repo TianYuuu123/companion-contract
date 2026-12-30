@@ -30,6 +30,10 @@ public final class CompanionCommonConfig {
     private static volatile String diaryAiSiteId = "";
     private static volatile String diaryAiModel = "";
     private static volatile String diaryAiStylePrompt = "";
+    private static volatile String voiceTtsSiteId = "";
+    private static volatile String voiceTtsModel = "";
+    private static volatile boolean wishExpireFavorabilityPenalty = true;
+    private static volatile int wishExpireMinutes = 180;
 
     private CompanionCommonConfig() {
     }
@@ -42,6 +46,10 @@ public final class CompanionCommonConfig {
         String diaryAiSiteId = "";
         String diaryAiModel = "";
         String diaryAiStylePrompt = "";
+        String voiceTtsSiteId = "";
+        String voiceTtsModel = "";
+        Boolean wishExpireFavorabilityPenalty = true;
+        Integer wishExpireMinutes = 180;
     }
 
     private static Path getConfigPath() {
@@ -58,6 +66,7 @@ public final class CompanionCommonConfig {
             writeDefaultFile(path);
             return;
         }
+        boolean needsRewrite = false;
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             SerializedConfig parsed = GSON.fromJson(reader, SerializedConfig.class);
             if (parsed != null) {
@@ -68,6 +77,26 @@ public final class CompanionCommonConfig {
                 diaryAiSiteId = parsed.diaryAiSiteId == null ? "" : parsed.diaryAiSiteId.trim();
                 diaryAiModel = parsed.diaryAiModel == null ? "" : parsed.diaryAiModel.trim();
                 diaryAiStylePrompt = parsed.diaryAiStylePrompt == null ? "" : parsed.diaryAiStylePrompt.trim();
+                voiceTtsSiteId = parsed.voiceTtsSiteId == null ? "" : parsed.voiceTtsSiteId.trim();
+                voiceTtsModel = parsed.voiceTtsModel == null ? "" : parsed.voiceTtsModel.trim();
+                if (parsed.wishExpireFavorabilityPenalty == null) {
+                    wishExpireFavorabilityPenalty = true;
+                    needsRewrite = true;
+                } else {
+                    wishExpireFavorabilityPenalty = parsed.wishExpireFavorabilityPenalty;
+                }
+                if (parsed.wishExpireMinutes == null) {
+                    wishExpireMinutes = 180;
+                    needsRewrite = true;
+                } else {
+                    int clamped = Math.max(1, Math.min(1440, parsed.wishExpireMinutes));
+                    if (clamped != parsed.wishExpireMinutes) {
+                        needsRewrite = true;
+                    }
+                    wishExpireMinutes = clamped;
+                }
+            } else {
+                needsRewrite = true;
             }
         } catch (IOException | JsonParseException e) {
             PlayerMaidMod.LOGGER.warn("Failed to read common config {}, falling back to defaults: {}", path, e.getMessage());
@@ -78,6 +107,13 @@ public final class CompanionCommonConfig {
             diaryAiSiteId = "";
             diaryAiModel = "";
             diaryAiStylePrompt = "";
+            voiceTtsSiteId = "";
+            voiceTtsModel = "";
+            wishExpireFavorabilityPenalty = true;
+            wishExpireMinutes = 180;
+        }
+        if (needsRewrite) {
+            writeDefaultFile(path);
         }
     }
 
@@ -90,6 +126,10 @@ public final class CompanionCommonConfig {
         defaults.diaryAiSiteId = diaryAiSiteId;
         defaults.diaryAiModel = diaryAiModel;
         defaults.diaryAiStylePrompt = diaryAiStylePrompt;
+        defaults.voiceTtsSiteId = voiceTtsSiteId;
+        defaults.voiceTtsModel = voiceTtsModel;
+        defaults.wishExpireFavorabilityPenalty = wishExpireFavorabilityPenalty;
+        defaults.wishExpireMinutes = wishExpireMinutes;
         try {
             Path parent = path.getParent();
             if (parent != null) {
@@ -136,5 +176,30 @@ public final class CompanionCommonConfig {
     public static String getDiaryAiStylePrompt() {
         loadIfNeeded();
         return diaryAiStylePrompt;
+    }
+
+    public static String getVoiceTtsSiteId() {
+        loadIfNeeded();
+        return voiceTtsSiteId;
+    }
+
+    public static String getVoiceTtsModel() {
+        loadIfNeeded();
+        return voiceTtsModel;
+    }
+
+    public static boolean isWishExpireFavorabilityPenalty() {
+        loadIfNeeded();
+        return wishExpireFavorabilityPenalty;
+    }
+
+    public static int getWishExpireMinutes() {
+        loadIfNeeded();
+        return wishExpireMinutes;
+    }
+
+    public static long getWishExpireTicks() {
+        loadIfNeeded();
+        return (long) wishExpireMinutes * 1200L;
     }
 }

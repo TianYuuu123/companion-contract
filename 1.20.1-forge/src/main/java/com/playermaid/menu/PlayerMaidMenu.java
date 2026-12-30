@@ -1,6 +1,8 @@
 package com.playermaid.menu;
 
 import com.mojang.datafixers.util.Pair;
+import com.playermaid.relation.MaidRelationManager;
+import com.playermaid.voice.PlayerMaidVoiceManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -70,9 +72,13 @@ public class PlayerMaidMenu extends AbstractPlayerMaidMenu {
                 maidPlayer,
                 new ExtraMenuData(
                         maidPlayer != null ? maidPlayer.getId() : -1,
+                        maidPlayer != null ? maidPlayer.getUUID() : null,
                         maidPlayer != null ? maidPlayer.getGameProfile().getName() : "-",
-                        "",
-                        false
+                        maidPlayer != null ? MaidRelationManager.getRelation(maidPlayer).masterName() : "",
+                        maidPlayer != null && MaidRelationManager.isSelfContract(maidPlayer),
+                        maidPlayer == null || MaidRelationManager.getRelation(maidPlayer).voiceEnabled(),
+                        maidPlayer != null ? MaidRelationManager.getRelation(maidPlayer).soundPackId() : "",
+                        PlayerMaidVoiceManager.hasAvailableTtsSite()
                 )
         );
     }

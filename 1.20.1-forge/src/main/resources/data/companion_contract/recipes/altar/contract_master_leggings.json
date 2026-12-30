@@ -1,0 +1,33 @@
+{
+    "type":  "touhou_little_maid:altar_crafting",
+    "output":  {
+                   "type":  "minecraft:item",
+                   "nbt":  {
+                               "Item":  {
+                                            "id":  "companion_contract:contract_master_leggings",
+                                            "Count":  1
+                                        }
+                           }
+               },
+    "power":  0.5,
+    "ingredients":  [
+                        {
+                            "item":  "minecraft:netherite_leggings"
+                        },
+                        {
+                            "item":  "minecraft:redstone"
+                        },
+                        {
+                            "item":  "minecraft:gold_ingot"
+                        },
+                        {
+                            "item":  "minecraft:gold_ingot"
+                        },
+                        {
+                            "item":  "minecraft:amethyst_shard"
+                        },
+                        {
+                            "item":  "minecraft:blue_wool"
+                        }
+                    ]
+}

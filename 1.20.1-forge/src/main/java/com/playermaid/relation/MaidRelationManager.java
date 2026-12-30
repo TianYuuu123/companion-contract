@@ -30,6 +30,8 @@ import com.playermaid.network.SwitchMaidTabPacket;
 import com.playermaid.network.SyncMaidRelationPacket;
 import com.playermaid.network.UpdateMaidRangePacket;
 import com.playermaid.task.PlayerMaidTask;
+import com.playermaid.voice.PlayerMaidVoiceManager;
+import com.playermaid.wish.WishManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -365,6 +367,35 @@ public final class MaidRelationManager {
         return false;
     }
 
+    /**
+     * Returns true if {@code a} and {@code b} are distinct players in a direct or superior master-maid relationship.
+     */
+    public static boolean isMasterMaidPair(@Nullable Player a, @Nullable Player b) {
+        if (a == null || b == null || a.getUUID().equals(b.getUUID())) {
+            return false;
+        }
+        return isSuperiorMaster(a, b) || isSuperiorMaster(b, a);
+    }
+
+    /**
+     * Returns true when bidirectional master-maid friendly fire protection should cancel damage between
+     * {@code attacker} and {@code victim} (based on the subordinate maid's {@code friendlyFireProtected} toggle).
+     */
+    public static boolean isMasterMaidFriendlyFireProtected(@Nullable Player attacker, @Nullable Player victim) {
+        if (attacker == null || victim == null || attacker.getUUID().equals(victim.getUUID())) {
+            return false;
+        }
+        if (isSuperiorMaster(attacker, victim)) {
+            MaidRelationData maidRel = getRelation(victim);
+            return maidRel.hasMaster() && !maidRel.isSelfContract(victim) && maidRel.friendlyFireProtected();
+        }
+        if (isSuperiorMaster(victim, attacker)) {
+            MaidRelationData maidRel = getRelation(attacker);
+            return maidRel.hasMaster() && !maidRel.isSelfContract(attacker) && maidRel.friendlyFireProtected();
+        }
+        return false;
+    }
+
     @Nullable
     public static UUID getDirectMasterUuid(MinecraftServer server, UUID playerUuid) {
         return getDirectMasterUuidServer(server, playerUuid);
@@ -443,7 +474,9 @@ public final class MaidRelationManager {
                             live.anchorDimension(),
                             false,
                             live.chatSuffix(),
-                            live.favorability()
+                            live.favorability(),
+                            live.voiceEnabled(),
+                            live.soundPackId()
                     );
                 }
             } else {
@@ -553,7 +586,9 @@ public final class MaidRelationManager {
                     relation.anchorDimension(),
                     false,
                     relation.chatSuffix(),
-                    relation.favorability()
+                    relation.favorability(),
+                    relation.voiceEnabled(),
+                    relation.soundPackId()
             );
         }
         FavorabilityManager.applyAttributes(maid);
@@ -587,7 +622,9 @@ public final class MaidRelationManager {
                     relation.anchorDimension(),
                     false,
                     relation.chatSuffix(),
-                    relation.favorability()
+                    relation.favorability(),
+                    relation.voiceEnabled(),
+                    relation.soundPackId()
             );
         }
         FavorabilityManager.applyAttributes(player);
@@ -1027,7 +1064,8 @@ public final class MaidRelationManager {
                         saved.anchorPos(),
                         saved.anchorDimension(),
                         saved.chatSuffix()
-                );
+                ).withVoiceSettings(saved.voiceEnabled(), saved.soundPackId())
+                        .withFriendlyFireProtected(saved.friendlyFireProtected());
                 PlayerMaidCapability.setRelation(player, relation);
             }
             savedData.putMaid(
@@ -1040,7 +1078,10 @@ public final class MaidRelationManager {
                     relation.anchorDimension(),
                     false,
                     relation.chatSuffix(),
-                    relation.favorability()
+                    relation.favorability(),
+                    relation.voiceEnabled(),
+                    relation.soundPackId(),
+                    relation.friendlyFireProtected()
             );
         } else if (saved != null) {
             savedData.removeMaid(player.getUUID());
@@ -1063,7 +1104,9 @@ public final class MaidRelationManager {
             }
             String masterName = resolvePlayerName(server, savedData, saved.masterUuid(), saved.maidUuid());
             MaidRelationData offlineRel = MaidRelationData.of(saved.masterUuid(), masterName)
-                    .withRange(saved.rangeMode(), saved.rangeRadius(), saved.anchorPos(), saved.anchorDimension());
+                    .withRange(saved.rangeMode(), saved.rangeRadius(), saved.anchorPos(), saved.anchorDimension())
+                    .withVoiceSettings(saved.voiceEnabled(), saved.soundPackId())
+                    .withFriendlyFireProtected(saved.friendlyFireProtected());
             ModNetwork.sendToPlayer(viewer, new SyncMaidRelationPacket(-1, saved.maidUuid(), offlineRel));
         }
         for (ServerPlayer online : server.getPlayerList().getPlayers()) {
@@ -1139,7 +1182,11 @@ public final class MaidRelationManager {
                         live.anchorPos(),
                         live.anchorDimension(),
                         live.chatSuffix(),
-                        live.favorability()
+                        live.favorability(),
+                        live.voiceEnabled(),
+                        live.soundPackId(),
+                        WishManager.getPendingWishCount(server, info.maidUuid()),
+                        live.friendlyFireProtected()
                 ));
             } else {
                 PlayerMaidSavedData.MaidEntry saved = savedData.getMaid(info.maidUuid());
@@ -1162,7 +1209,11 @@ public final class MaidRelationManager {
                             saved.anchorPos(),
                             saved.anchorDimension(),
                             saved.chatSuffix(),
-                            saved.favorability()
+                            saved.favorability(),
+                            saved.voiceEnabled(),
+                            saved.soundPackId(),
+                            WishManager.getPendingWishCount(server, saved.maidUuid()),
+                            saved.friendlyFireProtected()
                     ));
                 }
             }
@@ -1200,7 +1251,11 @@ public final class MaidRelationManager {
                             MaidRelationData.DEFAULT_ANCHOR_POS,
                             MaidRelationData.DEFAULT_ANCHOR_DIMENSION,
                             "",
-                            maid.getFavorability()
+                            maid.getFavorability(),
+                            true,
+                            "",
+                            0,
+                            true
                     ));
                 }
             }
@@ -1245,7 +1300,11 @@ public final class MaidRelationManager {
                             MaidRelationData.DEFAULT_ANCHOR_POS,
                             MaidRelationData.DEFAULT_ANCHOR_DIMENSION,
                             "",
-                            0
+                            0,
+                            true,
+                            "",
+                            0,
+                            true
                     ));
                 }
             }
@@ -1256,15 +1315,15 @@ public final class MaidRelationManager {
                 .orElse(0);
         int tlmMaidCount = Math.max(tlmEntryMap.size(), capTlmCount);
 
-        // 3. Combine & sort: Self-contract first, then player maids (direct before subordinate, online first), then TLM maids, then by name
+        // 3. Combine & sort: Self-contract first, then player maids (online first, direct before subordinate), then TLM maids (loaded first), then by name
         List<MaidRosterEntry> allEntries = new ArrayList<>(playerEntryMap.size() + tlmEntryMap.size());
         allEntries.addAll(playerEntryMap.values());
         allEntries.addAll(tlmEntryMap.values());
         allEntries.sort(Comparator
-                .comparing(MaidRosterEntry::isSelfContract).reversed()
-                .thenComparing(MaidRosterEntry::isPlayerMaid).reversed()
-                .thenComparing(MaidRosterEntry::canRelease).reversed()
-                .thenComparing(MaidRosterEntry::online).reversed()
+                .comparing(MaidRosterEntry::isSelfContract, Comparator.reverseOrder())
+                .thenComparing(MaidRosterEntry::isPlayerMaid, Comparator.reverseOrder())
+                .thenComparing(MaidRosterEntry::online, Comparator.reverseOrder())
+                .thenComparing(MaidRosterEntry::canRelease, Comparator.reverseOrder())
                 .thenComparing(MaidRosterEntry::maidName, String.CASE_INSENSITIVE_ORDER));
 
         MaidRosterItem.SelectedAnchor selected = rosterStack != null
@@ -1282,7 +1341,14 @@ public final class MaidRelationManager {
 
         ModNetwork.sendToPlayer(
                 master,
-                new OpenMaidRosterPacket(tlmMaidCount, allEntries, hasSelectedPos, selectedPos, selectedDim)
+                new OpenMaidRosterPacket(
+                        tlmMaidCount,
+                        allEntries,
+                        hasSelectedPos,
+                        selectedPos,
+                        selectedDim,
+                        PlayerMaidVoiceManager.hasAvailableTtsSite()
+                )
         );
     }
 
@@ -1333,7 +1399,10 @@ public final class MaidRelationManager {
                     anchorDim,
                     false,
                     chatSuffix,
-                    updated.favorability()
+                    updated.favorability(),
+                    updated.voiceEnabled(),
+                    updated.soundPackId(),
+                    updated.friendlyFireProtected()
             );
 
             master.sendSystemMessage(Component.translatable(
@@ -1358,6 +1427,119 @@ public final class MaidRelationManager {
         }
 
         // Refresh the open roster UI with updated values
+        openMaidRoster(master, findHeldRoster(master));
+    }
+
+    /**
+     * Updates a player maid's voice toggle and selected Touhou Little Maid sound pack.
+     * Permitted for direct/superior masters (including offline maids via SavedData) and Water Mirror self-contracted players.
+     */
+    public static void updateVoiceSettings(
+            MinecraftServer server,
+            ServerPlayer operator,
+            UUID maidUuid,
+            boolean voiceEnabled,
+            String rawSoundPackId
+    ) {
+        if (server == null || operator == null || maidUuid == null) {
+            return;
+        }
+        String soundPackId = MaidRelationData.sanitizeSoundPackId(rawSoundPackId);
+        if (!isSuperiorMaster(server, operator.getUUID(), maidUuid)) {
+            return;
+        }
+
+        PlayerMaidSavedData savedData = PlayerMaidSavedData.get(server);
+        ServerPlayer onlineMaid = server.getPlayerList().getPlayer(maidUuid);
+
+        if (onlineMaid != null) {
+            MaidRelationData current = getRelation(onlineMaid);
+            if (!current.hasMaster()) {
+                return;
+            }
+            MaidRelationData updated = current.withVoiceSettings(voiceEnabled, soundPackId);
+            PlayerMaidCapability.setRelation(onlineMaid, updated);
+            savedData.putMaid(
+                    onlineMaid.getUUID(),
+                    current.masterUuid().orElseThrow(),
+                    onlineMaid.getGameProfile().getName(),
+                    updated.rangeMode(),
+                    updated.rangeRadius(),
+                    updated.anchorPos(),
+                    updated.anchorDimension(),
+                    false,
+                    updated.chatSuffix(),
+                    updated.favorability(),
+                    updated.voiceEnabled(),
+                    updated.soundPackId(),
+                    updated.friendlyFireProtected()
+            );
+            syncToClients(onlineMaid);
+        } else {
+            PlayerMaidSavedData.MaidEntry saved = savedData.getMaid(maidUuid);
+            if (saved == null) {
+                return;
+            }
+            savedData.updateVoiceSettings(maidUuid, voiceEnabled, soundPackId, true);
+        }
+    }
+
+    /**
+     * Toggles bidirectional master-maid friendly fire protection for a player maid (excluding self-contract).
+     * Persists to both online capability and {@link PlayerMaidSavedData}, syncs clients, and refreshes the roster.
+     */
+    public static void handleUpdateMaidFriendlyFire(
+            ServerPlayer master,
+            UUID maidUuid,
+            boolean friendlyFireProtected
+    ) {
+        MinecraftServer server = master.getServer();
+        if (server == null || maidUuid == null) {
+            return;
+        }
+        if (maidUuid.equals(master.getUUID()) || !isSuperiorMaster(server, master.getUUID(), maidUuid)) {
+            master.sendSystemMessage(Component.translatable("message.companion_contract.roster.not_your_maid")
+                    .withStyle(ChatFormatting.RED));
+            return;
+        }
+
+        PlayerMaidSavedData savedData = PlayerMaidSavedData.get(server);
+        ServerPlayer onlineMaid = server.getPlayerList().getPlayer(maidUuid);
+        if (onlineMaid != null) {
+            MaidRelationData current = getRelation(onlineMaid);
+            if (!current.hasMaster() || current.isSelfContract(onlineMaid)) {
+                master.sendSystemMessage(Component.translatable("message.companion_contract.roster.not_your_maid")
+                        .withStyle(ChatFormatting.RED));
+                return;
+            }
+            MaidRelationData updated = current.withFriendlyFireProtected(friendlyFireProtected);
+            PlayerMaidCapability.setRelation(onlineMaid, updated);
+            savedData.putMaid(
+                    onlineMaid.getUUID(),
+                    current.masterUuid().orElseThrow(),
+                    onlineMaid.getGameProfile().getName(),
+                    updated.rangeMode(),
+                    updated.rangeRadius(),
+                    updated.anchorPos(),
+                    updated.anchorDimension(),
+                    false,
+                    updated.chatSuffix(),
+                    updated.favorability(),
+                    updated.voiceEnabled(),
+                    updated.soundPackId(),
+                    updated.friendlyFireProtected()
+            );
+            syncToClients(onlineMaid);
+        } else {
+            PlayerMaidSavedData.MaidEntry saved = savedData.getMaid(maidUuid);
+            if (saved == null || saved.maidUuid().equals(saved.masterUuid())) {
+                master.sendSystemMessage(Component.translatable("message.companion_contract.roster.not_your_maid")
+                        .withStyle(ChatFormatting.RED));
+                return;
+            }
+            savedData.updateFriendlyFireProtected(maidUuid, friendlyFireProtected, true);
+        }
+
         openMaidRoster(master, findHeldRoster(master));
     }
 

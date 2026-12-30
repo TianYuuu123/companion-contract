@@ -1,14 +1,20 @@
 package com.playermaid.client;
 
+import com.github.tartaricacid.touhoulittlemaid.capability.MaidNumCapability;
+import com.github.tartaricacid.touhoulittlemaid.capability.MaidNumCapabilityProvider;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.playermaid.client.gui.PlayerMaidBaubleScreen;
 import com.playermaid.client.gui.PlayerMaidEmojiScreen;
 import com.playermaid.client.gui.PlayerMaidScreen;
 import com.playermaid.client.hud.PlayerMaidHudOverlay;
+import com.playermaid.client.model.CompanionArmorModel;
 import com.playermaid.client.render.PlayerMaidEmojiRenderer;
 import com.playermaid.client.render.WaterMirrorRenderer;
+import com.playermaid.client.sound.PlayerMaidVoiceClient;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
+import com.playermaid.item.CompanionArmorItem;
 import com.playermaid.menu.ModMenus;
 import com.playermaid.network.ClientPacketHandlers;
 import com.playermaid.network.ModNetwork;
@@ -19,7 +25,9 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
@@ -56,12 +64,59 @@ public final class PlayerMaidClient {
 
     public static void init(IEventBus modEventBus) {
         MaidRelationManager.setClientRelationLookup(ClientPacketHandlers::getCachedRelation);
+        CompanionArmorItem.setClientTooltipLookups(
+                () -> Minecraft.getInstance().player,
+                PlayerMaidClient::isClientMasterIdentityActive
+        );
         modEventBus.addListener(PlayerMaidClient::onClientSetup);
         modEventBus.addListener(PlayerMaidClient::registerKeyMappings);
         modEventBus.addListener(PlayerMaidClient::registerGuiOverlays);
+        modEventBus.addListener(PlayerMaidClient::registerLayerDefinitions);
         MinecraftForge.EVENT_BUS.register(new ClientEvents());
         MinecraftForge.EVENT_BUS.register(new WaterMirrorRenderer());
+        MinecraftForge.EVENT_BUS.register(new PlayerMaidVoiceClient());
         MaidSpellCompat.registerClientEvents(modEventBus);
+    }
+
+    private static boolean isClientMasterIdentityActive(Player player) {
+        if (player == null) {
+            return false;
+        }
+        if (ClientPacketHandlers.hasCachedPlayerMaidForMaster(player.getUUID())) {
+            return true;
+        }
+        int tlmCount = player.getCapability(MaidNumCapabilityProvider.MAID_NUM_CAP)
+                .map(MaidNumCapability::get)
+                .orElse(0);
+        if (tlmCount > 0) {
+            return true;
+        }
+        for (Player other : player.level().players()) {
+            if (other != player && MaidRelationManager.isDirectMaster(player, other)) {
+                return true;
+            }
+        }
+        return !player.level().getEntitiesOfClass(
+                EntityMaid.class,
+                player.getBoundingBox().inflate(64.0D),
+                maid -> maid.isAlive() && maid.isOwnedBy(player)
+        ).isEmpty();
+    }
+
+    private static void registerLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
+        event.registerLayerDefinition(
+                CompanionArmorModel.CONTRACT_MASTER_LAYER,
+                CompanionArmorModel::createContractMasterLayer
+        );
+        event.registerLayerDefinition(
+                CompanionArmorModel.OATH_MAID_LAYER,
+                CompanionArmorModel::createOathMaidLayer
+        );
+        event.registerLayerDefinition(
+                CompanionArmorModel.WATER_MIRROR_LAYER,
+                CompanionArmorModel::createWaterMirrorLayer
+        );
+        CompanionArmorModel.clearCache();
     }
 
     private static void onClientSetup(FMLClientSetupEvent event) {
@@ -126,6 +181,7 @@ public final class PlayerMaidClient {
             ClientPacketHandlers.clearRelationCache();
             WaterMirrorRenderer.clear();
             PlayerMaidEmojiRenderer.clear();
+            PlayerMaidVoiceClient.clear();
             MaidSpellClientCache.clear();
         }
 
@@ -135,6 +191,7 @@ public final class PlayerMaidClient {
             ClientPacketHandlers.clearRelationCache();
             WaterMirrorRenderer.clear();
             PlayerMaidEmojiRenderer.clear();
+            PlayerMaidVoiceClient.clear();
             MaidSpellClientCache.clear();
         }
     }

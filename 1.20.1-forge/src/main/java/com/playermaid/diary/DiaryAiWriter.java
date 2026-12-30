@@ -349,6 +349,13 @@ public final class DiaryAiWriter {
         }
 
         List<String> inters = new ArrayList<>();
+        if (log.wishFulfilledCount > 0) {
+            String wishDetail = log.lastFulfilledWish.isEmpty() ? "" : "（例如：" + log.lastFulfilledWish + "）";
+            inters.add((selfContract ? "完成了 " : "主人实现了 ") + log.wishFulfilledCount + " 个星愿绘马心愿" + wishDetail);
+        }
+        if (log.wishExpiredCount > 0) {
+            inters.add("有 " + log.wishExpiredCount + " 个星愿绘马心愿超过 3 小时过期未完成");
+        }
         if (!selfContract && !log.masterFedFood.isEmpty()) {
             inters.add("被主人亲手投喂" + PlayerMaidDiarySavedData.decodePlainText(log.masterFedFood));
         }

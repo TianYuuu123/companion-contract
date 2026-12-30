@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -42,6 +43,25 @@ import java.util.Set;
 public final class MaidSpellClientCompat {
 
     private static final float HALO_SCALE = 1.45F;
+    private static final float DREAM_HALO_SCALE = 1.55F;
+    static final double HALO_OFFSET_Y = -0.52D;
+    static final double HALO_OFFSET_Z = 0.62D;
+
+    private static final ResourceLocation[] DREAM_HALO_BASE = {
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_1.png"),
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_2.png"),
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_3.png")
+    };
+    private static final ResourceLocation[] DREAM_HALO_PART_1 = {
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_1_part_1.png"),
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_2_part_1.png"),
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_3_part_1.png")
+    };
+    private static final ResourceLocation[] DREAM_HALO_PART_2 = {
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_1_part_2.png"),
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_2_part_2.png"),
+            ResourceLocation.fromNamespaceAndPath(MaidSpellCompat.MOD_ID, "textures/entity/maid/halo/dream_halo_3_part_2.png")
+    };
 
     private static final Set<Integer> LAYER_RENDERED_ENTITIES = new HashSet<>();
     private static AscensionHaloModel fallbackHaloModel;
@@ -84,7 +104,6 @@ public final class MaidSpellClientCompat {
             return;
         }
 
-        TransmogHaloStyle style = TransmogHaloStyle.byIndex(styleIndex);
         AscensionHaloModel model = getOrCreateFallbackHaloModel();
 
         float bodyYaw = Mth.rotLerp(partialTick, clientPlayer.yBodyRotO, clientPlayer.yBodyRot);
@@ -167,15 +186,64 @@ public final class MaidSpellClientCompat {
             poseStack.mulPose(Axis.YP.rotationDegrees(netHeadYaw));
             poseStack.mulPose(Axis.XP.rotationDegrees(headPitch));
 
-            poseStack.translate(0.0D, -0.45D, 0.36D);
-            poseStack.mulPose(Axis.ZP.rotationDegrees((clientPlayer.tickCount + partialTick) * 0.6F));
-            poseStack.scale(HALO_SCALE, HALO_SCALE, HALO_SCALE);
-
-            VertexConsumer consumer = buffer.getBuffer(RenderType.eyes(style.texture()));
-            model.renderToBuffer(poseStack, consumer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1);
+            poseStack.translate(0.0D, HALO_OFFSET_Y, HALO_OFFSET_Z);
+            renderHaloLayers(model, poseStack, buffer, clientPlayer, partialTick, styleIndex);
         } finally {
             poseStack.popPose();
         }
+    }
+
+    /**
+     * Renders either the 3-layer counter-rotating Dream Cat Crystal halo ({@code haloStyle >= 100})
+     * or the single-layer Transmog Necklace halo ({@code 0..2}) using depth-writing cutout rendering.
+     */
+    static void renderHaloLayers(
+            AscensionHaloModel model,
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            AbstractClientPlayer player,
+            float partialTick,
+            int haloStyle
+    ) {
+        float age = player.tickCount + partialTick;
+        if (haloStyle >= MaidSpellClientCache.DREAM_HALO_OFFSET) {
+            int dreamIdx = Mth.clamp(haloStyle - MaidSpellClientCache.DREAM_HALO_OFFSET, 0, 2);
+
+            // Layer 1: static base
+            poseStack.pushPose();
+            poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F));
+            poseStack.scale(DREAM_HALO_SCALE, DREAM_HALO_SCALE, DREAM_HALO_SCALE);
+            VertexConsumer baseConsumer = buffer.getBuffer(RenderType.entityCutoutNoCull(DREAM_HALO_BASE[dreamIdx]));
+            model.renderToBuffer(poseStack, baseConsumer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1);
+            poseStack.popPose();
+
+            // Layer 2: inner ring (clockwise, slight +Z offset against Z-fighting)
+            poseStack.pushPose();
+            poseStack.translate(0.0D, 0.0D, 0.001D);
+            poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F + age * 2.4F));
+            poseStack.scale(DREAM_HALO_SCALE, DREAM_HALO_SCALE, DREAM_HALO_SCALE);
+            VertexConsumer part1Consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(DREAM_HALO_PART_1[dreamIdx]));
+            model.renderToBuffer(poseStack, part1Consumer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1);
+            poseStack.popPose();
+
+            // Layer 3: outer ring (counter-clockwise, slight -Z offset against Z-fighting)
+            poseStack.pushPose();
+            poseStack.translate(0.0D, 0.0D, -0.001D);
+            poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F - age * 1.9F));
+            poseStack.scale(DREAM_HALO_SCALE, DREAM_HALO_SCALE, DREAM_HALO_SCALE);
+            VertexConsumer part2Consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(DREAM_HALO_PART_2[dreamIdx]));
+            model.renderToBuffer(poseStack, part2Consumer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1);
+            poseStack.popPose();
+            return;
+        }
+
+        TransmogHaloStyle style = TransmogHaloStyle.byIndex(haloStyle);
+        poseStack.pushPose();
+        poseStack.mulPose(Axis.ZP.rotationDegrees(age * 0.6F));
+        poseStack.scale(HALO_SCALE, HALO_SCALE, HALO_SCALE);
+        VertexConsumer consumer = buffer.getBuffer(RenderType.entityCutoutNoCull(style.texture()));
+        model.renderToBuffer(poseStack, consumer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1);
+        poseStack.popPose();
     }
 
     private static AscensionHaloModel getOrCreateFallbackHaloModel() {

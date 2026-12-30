@@ -55,6 +55,21 @@ public final class PlayerMaidEmojiRenderer {
         ACTIVE_EMOJIS.clear();
     }
 
+    public static boolean hasActiveEmoji(UUID playerUuid) {
+        if (playerUuid == null) {
+            return false;
+        }
+        ActiveEmoji active = ACTIVE_EMOJIS.get(playerUuid);
+        if (active == null) {
+            return false;
+        }
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) {
+            return false;
+        }
+        return (level.getGameTime() - active.startGameTime()) < active.durationTicks();
+    }
+
     public static void renderForPlayer(
             Player player,
             float partialTick,

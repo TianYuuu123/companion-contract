@@ -10,7 +10,8 @@
     "EntityBroomMixin",
     "FishingHookAccessor",
     "PlayerOwnableMixin",
-    "ServerPlayerDeathMessageMixin"
+    "ServerPlayerDeathMessageMixin",
+    "TlmTtsClientMixin"
   ],
   "client": [
     "client.BroomTipsOverlayMixin",

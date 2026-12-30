@@ -183,6 +183,9 @@ public class PlayerMaidDiarySavedData extends SavedData {
         public boolean wasMutedToday = false;
         public int emojiSentCount = 0;
         public boolean sleptInMaidBed = false;
+        public int wishFulfilledCount = 0;
+        public String lastFulfilledWish = "";
+        public int wishExpiredCount = 0;
 
         public void resetForDay(long newDay) {
             dayNumber = newDay;
@@ -227,6 +230,9 @@ public class PlayerMaidDiarySavedData extends SavedData {
             wasMutedToday = false;
             emojiSentCount = 0;
             sleptInMaidBed = false;
+            wishFulfilledCount = 0;
+            lastFulfilledWish = "";
+            wishExpiredCount = 0;
         }
 
         public DailyActivityLog copy() {
@@ -376,6 +382,9 @@ public class PlayerMaidDiarySavedData extends SavedData {
             tag.putBoolean("WasMuted", wasMutedToday);
             tag.putInt("EmojiCount", emojiSentCount);
             tag.putBoolean("SleptInMaidBed", sleptInMaidBed);
+            tag.putInt("WishFulfilled", wishFulfilledCount);
+            tag.putString("LastFulfilledWish", lastFulfilledWish);
+            tag.putInt("WishExpired", wishExpiredCount);
             return tag;
         }
 
@@ -430,6 +439,9 @@ public class PlayerMaidDiarySavedData extends SavedData {
             log.wasMutedToday = tag.getBoolean("WasMuted");
             log.emojiSentCount = tag.getInt("EmojiCount");
             log.sleptInMaidBed = tag.getBoolean("SleptInMaidBed");
+            log.wishFulfilledCount = tag.getInt("WishFulfilled");
+            log.lastFulfilledWish = tag.getString("LastFulfilledWish");
+            log.wishExpiredCount = tag.getInt("WishExpired");
             return log;
         }
 

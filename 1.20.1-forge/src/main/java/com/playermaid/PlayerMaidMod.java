@@ -1,6 +1,7 @@
 package com.playermaid;
 
 import com.mojang.logging.LogUtils;
+import com.playermaid.armor.CompanionArmorHandler;
 import com.playermaid.bauble.PlayerMaidBaubleHandler;
 import com.playermaid.capability.PlayerMaidCapability;
 import com.playermaid.client.PlayerMaidClient;
@@ -13,6 +14,7 @@ import com.playermaid.item.ModCreativeTabs;
 import com.playermaid.item.ModItems;
 import com.playermaid.menu.ModMenus;
 import com.playermaid.network.ModNetwork;
+import com.playermaid.recipe.ModRecipeSerializers;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTaskExecutor;
 import net.minecraftforge.api.distmarker.Dist;
@@ -36,6 +38,7 @@ public class PlayerMaidMod {
         ModItems.ITEMS.register(modEventBus);
         ModCreativeTabs.CREATIVE_MODE_TABS.register(modEventBus);
         ModMenus.MENUS.register(modEventBus);
+        ModRecipeSerializers.RECIPE_SERIALIZERS.register(modEventBus);
 
         modEventBus.addListener(PlayerMaidCapability::onRegisterCapabilities);
         modEventBus.addListener(PlayerMaidMod::onCommonSetup);
@@ -45,6 +48,7 @@ public class PlayerMaidMod {
         MinecraftForge.EVENT_BUS.register(new PlayerMaidCapability.ForgeEvents());
         MinecraftForge.EVENT_BUS.register(new PlayerMaidEvents());
         MinecraftForge.EVENT_BUS.register(new PlayerMaidBaubleHandler());
+        MinecraftForge.EVENT_BUS.register(new CompanionArmorHandler());
 
         // Optional soft-dependency integrations (strictly class-isolated behind ModList checks)
         TaCZCompat.registerEvents();

@@ -2,22 +2,30 @@ package com.playermaid.compat.maidspell;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.yimeng261.maidspell.Config;
+import com.github.yimeng261.maidspell.compat.curios.CuriosCompat;
+import com.github.yimeng261.maidspell.compat.curios.DreamCrystalCurios;
+import com.github.yimeng261.maidspell.dimension.TheRetreatDimension;
 import com.github.yimeng261.maidspell.effect.MaidSpellEffects;
 import com.github.yimeng261.maidspell.item.MaidSpellItems;
+import com.github.yimeng261.maidspell.item.bauble.dreamCatCrystal.DreamCatCrystalBauble;
 import com.github.yimeng261.maidspell.item.bauble.transmogNecklace.TransmogNecklace;
+import com.github.yimeng261.maidspell.utils.IdMatcher;
 import com.playermaid.PlayerMaidMod;
 import com.playermaid.attachment.MaidBaubleData;
 import com.playermaid.attachment.MaidRelationData;
 import com.playermaid.attachment.ModAttachments;
+import com.playermaid.client.MaidSpellClientCache;
 import com.playermaid.diary.DiaryManager;
 import com.playermaid.event.PlayerMaidEvents;
 import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.network.SyncMaidSpellStatePayload;
 import com.playermaid.relation.MaidRelationManager;
+import com.playermaid.task.PlayerMaidTask;
 import com.playermaid.task.PlayerMaidTaskExecutor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -42,6 +50,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -64,13 +73,17 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -88,6 +101,10 @@ public final class MaidSpellBaubleCompat {
             ResourceLocation.fromNamespaceAndPath(PlayerMaidMod.MODID, "maidspell_rock_crystal_kb");
     private static final ResourceLocation DREAM_CAT_HP_MOD_ID =
             ResourceLocation.fromNamespaceAndPath(PlayerMaidMod.MODID, "maidspell_dream_cat_max_hp");
+    private static final ResourceLocation DREAM_CAT_ATTACK_SPEED_MOD_ID =
+            ResourceLocation.fromNamespaceAndPath(PlayerMaidMod.MODID, "maidspell_dream_cat_attack_speed");
+    private static final ResourceLocation DREAM_CAT_NEARBY_DAMAGE_MOD_ID =
+            ResourceLocation.fromNamespaceAndPath(PlayerMaidMod.MODID, "maidspell_dream_cat_nearby_dmg");
 
     private static final ResourceLocation IRONS_THUNDERSTORM_ID =
             ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "thunderstorm");
@@ -116,6 +133,10 @@ public final class MaidSpellBaubleCompat {
     private static final float DREAM_CAT_SPLASH_RATIO = 0.10F;
     private static final long DREAM_CAT_REVIVE_WINDOW_TICKS = 2400L; // 120s
     private static final long DREAM_CAT_REVIVE_INVULN_TICKS = 300L;  // 15s
+    private static final double DREAM_CAT_AURA_RANGE = 20.0D;
+    private static final double DREAM_CAT_AURA_RANGE_SQR = DREAM_CAT_AURA_RANGE * DREAM_CAT_AURA_RANGE;
+    private static final long DREAM_CAT_AURA_DURATION_TICKS = 40L;   // 2s
+    private static final long DREAM_CAT_RETREAT_EXIT_GRACE_TICKS = 40L; // 2s
 
     private static final List<Holder<MobEffect>> POSITIVE_EFFECT_POOL = List.of(
             MobEffects.MOVEMENT_SPEED,
@@ -148,12 +169,29 @@ public final class MaidSpellBaubleCompat {
     private record SyncedStateKey(int haloStyle, boolean waterWalk, boolean lavaWalk) {
     }
 
+    private record IronsAttributeEntry(Holder<Attribute> attribute, ResourceLocation modifierId) {
+    }
+
+    private record FallbackMaidBoost(WeakReference<EntityMaid> maidRef, long expireAt) {
+    }
+
     private static final Map<UUID, CercisCounter> CERCIS_STATE = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> SOUL_BOOK_LAST_HURT = new ConcurrentHashMap<>();
     private static final Map<UUID, Float> WOUND_RIME_CAPS = new ConcurrentHashMap<>();
     private static final Map<UUID, Deque<Long>> DREAM_CAT_REVIVES = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> DREAM_CAT_INVULN_UNTIL = new ConcurrentHashMap<>();
     private static final Map<UUID, SyncedStateKey> LAST_SYNCED_STATE = new ConcurrentHashMap<>();
+    private static final Set<UUID> DREAM_CAT_CURIOS_ACTIVE = ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Long> DREAM_CAT_NEARBY_PLAYER_BOOST = new ConcurrentHashMap<>();
+    private static final Map<UUID, FallbackMaidBoost> DREAM_CAT_FALLBACK_ENTITY_BOOST = new ConcurrentHashMap<>();
+
+    @Nullable
+    private static volatile List<Holder<MobEffect>> cachedDreamCatBeneficialEffects;
+    @Nullable
+    private static volatile List<IronsAttributeEntry> cachedIronsAttributes;
+    private static volatile boolean maidBoostMethodResolved = false;
+    @Nullable
+    private static volatile Method maidBoostMethod;
 
     private static boolean eventsRegistered = false;
 
@@ -329,6 +367,7 @@ public final class MaidSpellBaubleCompat {
 
     static void onRelationCleared(ServerPlayer maid) {
         removeTransientAttributes(maid);
+        updateDreamCatCuriosSlots(maid, false, false);
         clearForPlayer(maid.getUUID());
         syncStateForPlayer(maid, true);
     }
@@ -339,6 +378,8 @@ public final class MaidSpellBaubleCompat {
         DREAM_CAT_REVIVES.remove(uuid);
         DREAM_CAT_INVULN_UNTIL.remove(uuid);
         LAST_SYNCED_STATE.remove(uuid);
+        DREAM_CAT_CURIOS_ACTIVE.remove(uuid);
+        DREAM_CAT_NEARBY_PLAYER_BOOST.remove(uuid);
     }
 
     static void clearAll() {
@@ -348,6 +389,11 @@ public final class MaidSpellBaubleCompat {
         DREAM_CAT_REVIVES.clear();
         DREAM_CAT_INVULN_UNTIL.clear();
         LAST_SYNCED_STATE.clear();
+        DREAM_CAT_CURIOS_ACTIVE.clear();
+        DREAM_CAT_NEARBY_PLAYER_BOOST.clear();
+        DREAM_CAT_FALLBACK_ENTITY_BOOST.clear();
+        cachedDreamCatBeneficialEffects = null;
+        cachedIronsAttributes = null;
     }
 
     static void syncStateForPlayer(ServerPlayer player, boolean force) {
@@ -382,21 +428,40 @@ public final class MaidSpellBaubleCompat {
     }
 
     private static SyncedStateKey computeSyncedState(ServerPlayer player) {
-        int haloStyle = getTransmogHaloStyle(player);
+        int haloStyle = resolveHaloStyle(player);
         boolean waterWalk = hasEffectiveFoxLeaf(player, MaidSpellItems.FLOATING_FOX_LEAF.get());
         boolean lavaWalk = hasEffectiveFoxLeaf(player, MaidSpellItems.MOLTEN_FOX_LEAF.get());
         return new SyncedStateKey(haloStyle, waterWalk, lavaWalk);
     }
 
-    private static int getTransmogHaloStyle(Player player) {
-        if (!MaidRelationManager.getRelation(player).hasMaster()) {
+    private static int resolveHaloStyle(Player player) {
+        MaidRelationData relation = MaidRelationManager.getRelation(player);
+        if (!relation.hasMaster()) {
             return -1;
+        }
+        // Priority: Dream Cat Crystal > Transmog Necklace
+        if (hasBauble(player, MaidSpellItems.DREAM_CAT_CRYSTAL.get())) {
+            return MaidSpellClientCache.DREAM_HALO_OFFSET + resolveDreamHaloIndex(relation.task());
         }
         ItemStack stack = findBauble(player, MaidSpellItems.TRANSMOG_NECKLACE.get());
         if (stack.isEmpty()) {
             return -1;
         }
         return TransmogNecklace.getSelectedStyle(stack).getSerializedIndex();
+    }
+
+    private static int resolveDreamHaloIndex(PlayerMaidTask task) {
+        if (task == PlayerMaidTask.ATTACK) {
+            return 1;
+        }
+        if (task == PlayerMaidTask.BOW_ATTACK
+                || task == PlayerMaidTask.CROSSBOW_ATTACK
+                || task == PlayerMaidTask.DANMAKU_ATTACK
+                || task == PlayerMaidTask.TRIDENT_ATTACK
+                || task == PlayerMaidTask.GUN_ATTACK) {
+            return 2;
+        }
+        return 0;
     }
 
     /**
@@ -489,23 +554,73 @@ public final class MaidSpellBaubleCompat {
             }
         }
 
-        // Bauble #17: Dream Cat Crystal (+50% Max Health)
+        boolean wantDreamCat = activeMaid && hasBauble(player, MaidSpellItems.DREAM_CAT_CRYSTAL.get());
+
+        // Bauble #17: Dream Cat Crystal (+50% Max Health, permanent so health persists across relog)
         AttributeInstance hpAttr = player.getAttribute(Attributes.MAX_HEALTH);
         if (hpAttr != null) {
-            boolean wantHp = activeMaid && hasBauble(player, MaidSpellItems.DREAM_CAT_CRYSTAL.get());
             boolean hasHp = hpAttr.hasModifier(DREAM_CAT_HP_MOD_ID);
-            if (wantHp && !hasHp) {
-                hpAttr.addTransientModifier(new AttributeModifier(
+            if (wantDreamCat && !hasHp) {
+                hpAttr.addPermanentModifier(new AttributeModifier(
                         DREAM_CAT_HP_MOD_ID,
                         0.5D,
                         AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
                 ));
-            } else if (!wantHp && hasHp) {
+            } else if (!wantDreamCat && hasHp) {
                 hpAttr.removeModifier(DREAM_CAT_HP_MOD_ID);
                 if (player.getHealth() > player.getMaxHealth()) {
                     player.setHealth(player.getMaxHealth());
                 }
             }
+        }
+
+        // Bauble #17: Dream Cat Crystal (+100% Attack Speed)
+        AttributeInstance atkSpeedAttr = player.getAttribute(Attributes.ATTACK_SPEED);
+        if (atkSpeedAttr != null) {
+            boolean hasAtkSpeed = atkSpeedAttr.hasModifier(DREAM_CAT_ATTACK_SPEED_MOD_ID);
+            if (wantDreamCat && !hasAtkSpeed) {
+                atkSpeedAttr.addTransientModifier(new AttributeModifier(
+                        DREAM_CAT_ATTACK_SPEED_MOD_ID,
+                        1.0D,
+                        AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+                ));
+            } else if (!wantDreamCat && hasAtkSpeed) {
+                atkSpeedAttr.removeModifier(DREAM_CAT_ATTACK_SPEED_MOD_ID);
+            }
+        }
+
+        // Bauble #17: Dream Cat Crystal (Iron's Spellbooks all attributes +100%)
+        for (IronsAttributeEntry entry : getIronsAttributes()) {
+            AttributeInstance attr = player.getAttribute(entry.attribute());
+            if (attr == null) {
+                continue;
+            }
+            boolean hasMod = attr.hasModifier(entry.modifierId());
+            if (wantDreamCat && !hasMod) {
+                attr.addTransientModifier(new AttributeModifier(
+                        entry.modifierId(),
+                        1.0D,
+                        AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+                ));
+            } else if (!wantDreamCat && hasMod) {
+                attr.removeModifier(entry.modifierId());
+            }
+        }
+
+        // Bauble #17: Curios extra slot (+1 per slot type when Curios is installed)
+        updateDreamCatCuriosSlots(player, wantDreamCat, false);
+
+        // Bauble #17: Nearby friendly maid aura (+50% Attack Damage) expiry cleanup
+        long owNow = overworldGameTime(player);
+        Long boostUntil = DREAM_CAT_NEARBY_PLAYER_BOOST.get(player.getUUID());
+        AttributeInstance atkDmgAttr = player.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (boostUntil != null && (!activeMaid || owNow >= boostUntil)) {
+            DREAM_CAT_NEARBY_PLAYER_BOOST.remove(player.getUUID(), boostUntil);
+            if (atkDmgAttr != null && atkDmgAttr.hasModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID)) {
+                atkDmgAttr.removeModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID);
+            }
+        } else if (boostUntil == null && atkDmgAttr != null && atkDmgAttr.hasModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID)) {
+            atkDmgAttr.removeModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID);
         }
     }
 
@@ -520,6 +635,231 @@ public final class MaidSpellBaubleCompat {
             if (player.getHealth() > player.getMaxHealth()) {
                 player.setHealth(player.getMaxHealth());
             }
+        }
+        AttributeInstance atkSpeedAttr = player.getAttribute(Attributes.ATTACK_SPEED);
+        if (atkSpeedAttr != null && atkSpeedAttr.hasModifier(DREAM_CAT_ATTACK_SPEED_MOD_ID)) {
+            atkSpeedAttr.removeModifier(DREAM_CAT_ATTACK_SPEED_MOD_ID);
+        }
+        AttributeInstance atkDmgAttr = player.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (atkDmgAttr != null && atkDmgAttr.hasModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID)) {
+            atkDmgAttr.removeModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID);
+        }
+        for (IronsAttributeEntry entry : getIronsAttributes()) {
+            AttributeInstance attr = player.getAttribute(entry.attribute());
+            if (attr != null && attr.hasModifier(entry.modifierId())) {
+                attr.removeModifier(entry.modifierId());
+            }
+        }
+    }
+
+    private static List<IronsAttributeEntry> getIronsAttributes() {
+        List<IronsAttributeEntry> cached = cachedIronsAttributes;
+        if (cached != null) {
+            return cached;
+        }
+        List<IronsAttributeEntry> built = new ArrayList<>();
+        BuiltInRegistries.ATTRIBUTE.holders().forEach(holder -> {
+            ResourceLocation key = holder.key().location();
+            if ("irons_spellbooks".equals(key.getNamespace())) {
+                ResourceLocation modId = ResourceLocation.fromNamespaceAndPath(
+                        PlayerMaidMod.MODID,
+                        "maidspell_dream_cat_iss_" + key.getPath()
+                );
+                built.add(new IronsAttributeEntry(holder, modId));
+            }
+        });
+        cachedIronsAttributes = built;
+        return built;
+    }
+
+    private static List<Holder<MobEffect>> getDreamCatBeneficialEffects() {
+        List<Holder<MobEffect>> cached = cachedDreamCatBeneficialEffects;
+        if (cached != null) {
+            return cached;
+        }
+        List<Holder<MobEffect>> built = new ArrayList<>();
+        boolean useWhitelist = false;
+        IdMatcher whitelist = IdMatcher.empty();
+        IdMatcher blacklist = IdMatcher.empty();
+        try {
+            useWhitelist = Config.dreamCrystalUseEffectWhitelist;
+            if (Config.dreamCrystalEffectWhitelist != null) {
+                whitelist = IdMatcher.from(Config.dreamCrystalEffectWhitelist);
+            }
+            if (Config.dreamCrystalEffectBlacklist != null) {
+                blacklist = IdMatcher.from(Config.dreamCrystalEffectBlacklist);
+            }
+        } catch (Throwable ignored) {
+        }
+
+        final boolean finalUseWhitelist = useWhitelist;
+        final IdMatcher finalWhitelist = whitelist;
+        final IdMatcher finalBlacklist = blacklist;
+
+        BuiltInRegistries.MOB_EFFECT.holders().forEach(holder -> {
+            if (holder.value().getCategory() != MobEffectCategory.BENEFICIAL) {
+                return;
+            }
+            String id = holder.key().location().toString();
+            try {
+                if (finalUseWhitelist) {
+                    if (!finalWhitelist.matches(id)) {
+                        return;
+                    }
+                } else if (finalBlacklist.matches(id)) {
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+            built.add(holder);
+        });
+
+        if (built.isEmpty()) {
+            built.addAll(POSITIVE_EFFECT_POOL);
+        }
+        cachedDreamCatBeneficialEffects = built;
+        return built;
+    }
+
+    private static void applyDreamCatRandomBeneficialEffects(ServerPlayer player) {
+        List<Holder<MobEffect>> pool = new ArrayList<>(getDreamCatBeneficialEffects());
+        RandomSource random = player.getRandom();
+        for (int i = 0; i < 2 && !pool.isEmpty(); i++) {
+            Holder<MobEffect> holder = pool.remove(random.nextInt(pool.size()));
+            int duration = 600 + random.nextInt(601); // 30~60s
+            int amp = 1 + random.nextInt(9);          // Lv.2~10 (amplifier 1..9)
+            if (holder.is(MobEffects.DAMAGE_RESISTANCE)
+                    || holder.value() == MobEffects.DAMAGE_RESISTANCE.value()) {
+                amp = Math.min(amp, 3);               // Cap Resistance at Lv.4 (amplifier <= 3)
+            }
+            player.addEffect(new MobEffectInstance(holder, duration, amp, false, true));
+        }
+    }
+
+    private static void updateDreamCatCuriosSlots(ServerPlayer player, boolean wantExtra, boolean forceRefresh) {
+        try {
+            if (!CuriosCompat.isLoaded()) {
+                return;
+            }
+            UUID uuid = player.getUUID();
+            if (wantExtra) {
+                if (forceRefresh || DREAM_CAT_CURIOS_ACTIVE.add(uuid)) {
+                    DREAM_CAT_CURIOS_ACTIVE.add(uuid);
+                    DreamCrystalCurios.setExtraSlots(player, true);
+                }
+            } else {
+                if (DREAM_CAT_CURIOS_ACTIVE.remove(uuid)) {
+                    DreamCrystalCurios.setExtraSlots(player, false);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void applyDreamCatNearbyMaidAura(ServerPlayer sourcePlayer) {
+        long owNow = overworldGameTime(sourcePlayer);
+        long expireAt = owNow + DREAM_CAT_AURA_DURATION_TICKS;
+        ServerLevel level = sourcePlayer.serverLevel();
+        AABB box = sourcePlayer.getBoundingBox().inflate(DREAM_CAT_AURA_RANGE);
+
+        // 1. Nearby TLM EntityMaid: invoke native DreamCatCrystalBauble.applyOrRefreshMaidBoost (+50% dmg & 1/3 spell CD)
+        List<EntityMaid> nearbyMaids = level.getEntitiesOfClass(EntityMaid.class, box, Entity::isAlive);
+        for (EntityMaid maid : nearbyMaids) {
+            if (!invokeNativeMaidBoost(maid, expireAt)) {
+                applyFallbackEntityMaidBoost(maid, expireAt);
+            }
+        }
+
+        // Sweep any fallback EntityMaid boosts that expired
+        if (!DREAM_CAT_FALLBACK_ENTITY_BOOST.isEmpty()) {
+            Iterator<Map.Entry<UUID, FallbackMaidBoost>> it = DREAM_CAT_FALLBACK_ENTITY_BOOST.entrySet().iterator();
+            while (it.hasNext()) {
+                FallbackMaidBoost entry = it.next().getValue();
+                if (owNow >= entry.expireAt()) {
+                    it.remove();
+                    EntityMaid m = entry.maidRef().get();
+                    if (m != null) {
+                        AttributeInstance attr = m.getAttribute(Attributes.ATTACK_DAMAGE);
+                        if (attr != null && attr.hasModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID)) {
+                            attr.removeModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Nearby contracted player maids (same dimension, within 20 blocks, excluding self): +50% Attack Damage
+        for (ServerPlayer other : level.players()) {
+            if (other == sourcePlayer || !isActiveMaid(other)) {
+                continue;
+            }
+            if (other.distanceToSqr(sourcePlayer) > DREAM_CAT_AURA_RANGE_SQR) {
+                continue;
+            }
+            DREAM_CAT_NEARBY_PLAYER_BOOST.put(other.getUUID(), expireAt);
+            AttributeInstance atkAttr = other.getAttribute(Attributes.ATTACK_DAMAGE);
+            if (atkAttr != null && !atkAttr.hasModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID)) {
+                atkAttr.addTransientModifier(new AttributeModifier(
+                        DREAM_CAT_NEARBY_DAMAGE_MOD_ID,
+                        0.5D,
+                        AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+                ));
+            }
+        }
+    }
+
+    private static boolean invokeNativeMaidBoost(EntityMaid maid, long expireAt) {
+        if (!maidBoostMethodResolved) {
+            maidBoostMethodResolved = true;
+            try {
+                Method m = DreamCatCrystalBauble.class.getDeclaredMethod(
+                        "applyOrRefreshMaidBoost",
+                        EntityMaid.class,
+                        long.class
+                );
+                m.setAccessible(true);
+                maidBoostMethod = m;
+            } catch (Throwable ignored) {
+                maidBoostMethod = null;
+            }
+        }
+        Method method = maidBoostMethod;
+        if (method == null) {
+            return false;
+        }
+        try {
+            method.invoke(null, maid, expireAt);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void applyFallbackEntityMaidBoost(EntityMaid maid, long expireAt) {
+        AttributeInstance attr = maid.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (attr != null && !attr.hasModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID)) {
+            attr.addTransientModifier(new AttributeModifier(
+                    DREAM_CAT_NEARBY_DAMAGE_MOD_ID,
+                    0.5D,
+                    AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+            ));
+        }
+        DREAM_CAT_FALLBACK_ENTITY_BOOST.put(maid.getUUID(), new FallbackMaidBoost(new WeakReference<>(maid), expireAt));
+    }
+
+    private static boolean isInRetreatSafe(Entity entity) {
+        try {
+            return TheRetreatDimension.isInRetreat(entity);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isRetreatDimensionSafe(ResourceLocation dimId) {
+        try {
+            return TheRetreatDimension.isRetreatDimension(dimId);
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -543,6 +883,9 @@ public final class MaidSpellBaubleCompat {
     }
 
     private static void applyDreamCatDimensionBuffs(ServerPlayer maid) {
+        if (isInRetreatSafe(maid)) {
+            return;
+        }
         ResourceKey<Level> dim = maid.level().dimension();
         if (dim == Level.OVERWORLD) {
             maid.addEffect(new MobEffectInstance(MobEffects.SATURATION, 100, 1, true, false, true));
@@ -652,9 +995,11 @@ public final class MaidSpellBaubleCompat {
     }
 
     private static void damageBauble(ServerPlayer player, MaidBaubleData baubles, int slot, ItemStack stack) {
+        if (stack.has(DataComponents.UNBREAKABLE)) {
+            return;
+        }
         if (stack.isDamageableItem()) {
-            int nextDamage = stack.getDamageValue() + 1;
-            if (nextDamage >= stack.getMaxDamage()) {
+            stack.hurtAndBreak(1, player.serverLevel(), player, brokenItem -> {
                 baubles.setStack(slot, ItemStack.EMPTY);
                 player.level().playSound(
                         null,
@@ -664,8 +1009,9 @@ public final class MaidSpellBaubleCompat {
                         0.8F,
                         0.8F + player.getRandom().nextFloat() * 0.4F
                 );
-            } else {
-                stack.setDamageValue(nextDamage);
+            });
+            if (stack.isEmpty()) {
+                baubles.setStack(slot, ItemStack.EMPTY);
             }
         } else {
             stack.shrink(1);
@@ -742,20 +1088,18 @@ public final class MaidSpellBaubleCompat {
 
             // Bauble #17: Dream Cat Crystal periodic effects
             if (hasBauble(player, MaidSpellItems.DREAM_CAT_CRYSTAL.get())) {
-                // Per-dimension permanent buffs every 40 ticks
+                // Per-dimension permanent buffs every 40 ticks (skipped in The Retreat)
                 if (player.tickCount % 40 == 0) {
                     applyDreamCatDimensionBuffs(player);
                 }
-                // Durability repair every 20 ticks
+                // Durability repair & 20-block friendly maid aura every 20 ticks
                 if (player.tickCount % 20 == 0) {
                     repairInventoryDurability(player);
+                    applyDreamCatNearbyMaidAura(player);
                 }
-                // 2 distinct random beneficial buffs every 30s (600 ticks) lasting 40s (800 ticks)
+                // 2 distinct random beneficial buffs (all registered incl. modded, 30~60s, Lv.2~10, Resistance capped at Lv.4) every 30s
                 if (player.tickCount % 600 == 0) {
-                    List<Holder<MobEffect>> buffs = pickDistinctEffects(player.getRandom(), 2);
-                    for (Holder<MobEffect> buff : buffs) {
-                        player.addEffect(new MobEffectInstance(buff, 800, 0));
-                    }
+                    applyDreamCatRandomBeneficialEffects(player);
                 }
             }
         }
@@ -780,7 +1124,13 @@ public final class MaidSpellBaubleCompat {
                 return;
             }
 
-            // Bauble #17: Dream Cat Crystal post-revive 15s invulnerability window (blocks ALL damage, incl. void & /kill)
+            // Bauble #17: Dream Cat Crystal continuous invulnerability inside The Retreat dimension
+            if (hasBauble(victim, MaidSpellItems.DREAM_CAT_CRYSTAL.get()) && isInRetreatSafe(victim)) {
+                event.setCanceled(true);
+                return;
+            }
+
+            // Bauble #17: Dream Cat Crystal post-revive / Retreat-exit invulnerability window (blocks ALL damage, incl. void & /kill)
             long owNow = overworldGameTime(victim);
             Long invulnUntil = DREAM_CAT_INVULN_UNTIL.get(victim.getUUID());
             if (invulnUntil != null) {
@@ -1143,10 +1493,10 @@ public final class MaidSpellBaubleCompat {
                 maid.setAirSupply(maid.getMaxAirSupply());
                 maid.clearFire();
 
-                // Remove all harmful potion effects
+                // Remove all non-beneficial potion effects (harmful + neutral)
                 List<Holder<MobEffect>> toRemove = new ArrayList<>();
                 for (MobEffectInstance eff : maid.getActiveEffects()) {
-                    if (eff.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
+                    if (eff.getEffect().value().getCategory() != MobEffectCategory.BENEFICIAL) {
                         toRemove.add(eff.getEffect());
                     }
                 }
@@ -1200,13 +1550,60 @@ public final class MaidSpellBaubleCompat {
                 return;
             }
             MobEffectInstance inst = event.getEffectInstance();
-            if (inst == null || inst.getEffect().value().getCategory() != MobEffectCategory.HARMFUL) {
+            if (inst == null) {
                 return;
             }
-            // Baubles #3 (Hairpin) & #17 (Dream Cat Crystal): immune to harmful potion effects
-            if (hasBauble(maid, MaidSpellItems.HAIRPIN.get())
-                    || hasBauble(maid, MaidSpellItems.DREAM_CAT_CRYSTAL.get())) {
+            MobEffectCategory category = inst.getEffect().value().getCategory();
+            if (category == MobEffectCategory.BENEFICIAL) {
+                return;
+            }
+            // Bauble #17 (Dream Cat Crystal): immune to ALL non-beneficial effects (harmful + neutral)
+            if (hasBauble(maid, MaidSpellItems.DREAM_CAT_CRYSTAL.get())) {
                 event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+                return;
+            }
+            // Bauble #3 (Hairpin): immune to harmful potion effects only
+            if (category == MobEffectCategory.HARMFUL && hasBauble(maid, MaidSpellItems.HAIRPIN.get())) {
+                event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+            }
+        }
+
+        @SubscribeEvent
+        public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+            if (!(event.getEntity() instanceof ServerPlayer player)) {
+                return;
+            }
+            boolean activeMaid = isActiveMaid(player);
+            boolean hasDreamCat = activeMaid && hasBauble(player, MaidSpellItems.DREAM_CAT_CRYSTAL.get());
+            if (hasDreamCat
+                    && isRetreatDimensionSafe(event.getFrom().location())
+                    && !isRetreatDimensionSafe(event.getTo().location())) {
+                long owNow = overworldGameTime(player);
+                DREAM_CAT_INVULN_UNTIL.merge(player.getUUID(), owNow + DREAM_CAT_RETREAT_EXIT_GRACE_TICKS, Math::max);
+            }
+            updateDreamCatCuriosSlots(player, hasDreamCat, hasDreamCat);
+        }
+
+        @SubscribeEvent
+        public void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+            if (!(event.getEntity() instanceof ServerPlayer player)) {
+                return;
+            }
+            boolean activeMaid = isActiveMaid(player);
+            boolean hasDreamCat = activeMaid && hasBauble(player, MaidSpellItems.DREAM_CAT_CRYSTAL.get());
+            updateTransientAttributes(player, activeMaid);
+            updateDreamCatCuriosSlots(player, hasDreamCat, hasDreamCat);
+        }
+
+        @SubscribeEvent
+        public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                updateDreamCatCuriosSlots(player, false, false);
+                AttributeInstance atkDmgAttr = player.getAttribute(Attributes.ATTACK_DAMAGE);
+                if (atkDmgAttr != null && atkDmgAttr.hasModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID)) {
+                    atkDmgAttr.removeModifier(DREAM_CAT_NEARBY_DAMAGE_MOD_ID);
+                }
+                clearForPlayer(player.getUUID());
             }
         }
 

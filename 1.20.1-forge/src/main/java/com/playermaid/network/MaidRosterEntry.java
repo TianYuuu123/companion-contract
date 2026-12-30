@@ -30,11 +30,73 @@ public record MaidRosterEntry(
         BlockPos anchorPos,
         ResourceLocation anchorDimension,
         String chatSuffix,
-        int favorability
+        int favorability,
+        boolean voiceEnabled,
+        String soundPackId,
+        int pendingWishCount,
+        boolean friendlyFireProtected
 ) {
 
     public static final double DISTANCE_UNKNOWN = -1.0D;
     public static final double DISTANCE_OTHER_DIMENSION = -2.0D;
+
+    public MaidRosterEntry {
+        soundPackId = MaidRelationData.sanitizeSoundPackId(soundPackId);
+    }
+
+    public MaidRosterEntry withVoiceSettings(boolean newVoiceEnabled, String newSoundPackId) {
+        return new MaidRosterEntry(
+                this.isPlayerMaid,
+                this.isSelfContract,
+                this.maidUuid,
+                this.maidName,
+                this.online,
+                this.canRemoteBackpack,
+                this.canRelease,
+                this.directMasterName,
+                this.health,
+                this.maxHealth,
+                this.foodLevel,
+                this.distance,
+                this.rangeMode,
+                this.rangeRadius,
+                this.anchorPos,
+                this.anchorDimension,
+                this.chatSuffix,
+                this.favorability,
+                newVoiceEnabled,
+                MaidRelationData.sanitizeSoundPackId(newSoundPackId),
+                this.pendingWishCount,
+                this.friendlyFireProtected
+        );
+    }
+
+    public MaidRosterEntry withFriendlyFireProtected(boolean newProtected) {
+        return new MaidRosterEntry(
+                this.isPlayerMaid,
+                this.isSelfContract,
+                this.maidUuid,
+                this.maidName,
+                this.online,
+                this.canRemoteBackpack,
+                this.canRelease,
+                this.directMasterName,
+                this.health,
+                this.maxHealth,
+                this.foodLevel,
+                this.distance,
+                this.rangeMode,
+                this.rangeRadius,
+                this.anchorPos,
+                this.anchorDimension,
+                this.chatSuffix,
+                this.favorability,
+                this.voiceEnabled,
+                this.soundPackId,
+                this.pendingWishCount,
+                newProtected
+        );
+    }
 
     public void writeToBuf(FriendlyByteBuf buf) {
         buf.writeBoolean(this.isPlayerMaid);
@@ -55,6 +117,10 @@ public record MaidRosterEntry(
         buf.writeResourceLocation(this.anchorDimension);
         buf.writeUtf(this.chatSuffix == null ? "" : this.chatSuffix, MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
         buf.writeVarInt(this.favorability);
+        buf.writeBoolean(this.voiceEnabled);
+        buf.writeUtf(this.soundPackId == null ? "" : this.soundPackId, MaidRelationData.MAX_SOUND_PACK_ID_LENGTH);
+        buf.writeVarInt(Math.max(0, this.pendingWishCount));
+        buf.writeBoolean(this.friendlyFireProtected);
     }
 
     public static MaidRosterEntry readFromBuf(FriendlyByteBuf buf) {
@@ -76,11 +142,16 @@ public record MaidRosterEntry(
         ResourceLocation anchorDimension = buf.readResourceLocation();
         String chatSuffix = buf.readUtf(MaidRelationData.MAX_CHAT_SUFFIX_LENGTH);
         int favorability = MaidRelationData.clampFavorability(buf.readVarInt());
+        boolean voiceEnabled = buf.readBoolean();
+        String soundPackId = MaidRelationData.sanitizeSoundPackId(buf.readUtf(MaidRelationData.MAX_SOUND_PACK_ID_LENGTH));
+        int pendingWishCount = Math.max(0, buf.readVarInt());
+        boolean friendlyFireProtected = buf.readBoolean();
         return new MaidRosterEntry(
                 isPlayerMaid, isSelfContract, maidUuid, maidName, online, canRemoteBackpack,
                 canRelease, directMasterName,
                 health, maxHealth, foodLevel, distance,
-                rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix, favorability
+                rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix, favorability,
+                voiceEnabled, soundPackId, pendingWishCount, friendlyFireProtected
         );
     }
 }

@@ -372,6 +372,15 @@ public final class DiaryAiWriter {
         if (!selfContract && log.wasLongAwayFromMaster()) {
             inters.add("长时间未与主人待在一起");
         }
+        if (log.wishFulfilledCount > 0) {
+            String wishDetail = (log.lastFulfilledWish != null && !log.lastFulfilledWish.isBlank())
+                    ? "（如「" + log.lastFulfilledWish + "」）"
+                    : "";
+            inters.add((selfContract ? "靠自己实现了 " : "星愿绘马上的心愿被主人实现了 ") + log.wishFulfilledCount + " 个" + wishDetail);
+        }
+        if (log.wishExpiredCount > 0) {
+            inters.add("有 " + log.wishExpiredCount + " 个星愿绘马心愿超过时限过期未完成");
+        }
         String interStr = inters.isEmpty() ? "平静日常" : String.join("；", inters);
 
         return "请根据以下昨日冒险记录，以第一人称写一篇昨日茶歇日记：\n"

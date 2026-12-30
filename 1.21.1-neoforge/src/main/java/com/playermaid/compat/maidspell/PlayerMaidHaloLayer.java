@@ -1,28 +1,21 @@
 package com.playermaid.compat.maidspell;
 
 import com.github.yimeng261.maidspell.client.model.AscensionHaloModel;
-import com.github.yimeng261.maidspell.item.bauble.transmogNecklace.TransmogHaloStyle;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import com.playermaid.client.MaidSpellClientCache;
 import com.playermaid.relation.MaidRelationManager;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 
 /**
- * Renders the Touhou Little Maid: Spell Transmog Necklace halo behind/above a contracted
- * player maid's head using MaidSpell's native {@link AscensionHaloModel} and {@link TransmogHaloStyle} textures.
+ * Renders either the Dream Cat Crystal 3-layer rotating halo (higher priority) or the
+ * Transmog Necklace halo behind/above a contracted player maid's head using MaidSpell's native
+ * {@link AscensionHaloModel}.
  */
 final class PlayerMaidHaloLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
-
-    private static final float HALO_SCALE = 1.45F;
 
     private final AscensionHaloModel haloModel;
 
@@ -56,17 +49,11 @@ final class PlayerMaidHaloLayer extends RenderLayer<AbstractClientPlayer, Player
             return;
         }
 
-        TransmogHaloStyle style = TransmogHaloStyle.byIndex(styleIndex);
-
         poseStack.pushPose();
         this.getParentModel().head.translateAndRotate(poseStack);
         // Position behind & slightly above the player's head, matching MaidSpell's vertical halo orientation
-        poseStack.translate(0.0D, -0.45D, 0.36D);
-        poseStack.mulPose(Axis.ZP.rotationDegrees((player.tickCount + partialTick) * 0.6F));
-        poseStack.scale(HALO_SCALE, HALO_SCALE, HALO_SCALE);
-
-        VertexConsumer consumer = buffer.getBuffer(RenderType.eyes(style.texture()));
-        this.haloModel.renderToBuffer(poseStack, consumer, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1);
+        poseStack.translate(0.0D, MaidSpellClientCompat.HALO_OFFSET_Y, MaidSpellClientCompat.HALO_OFFSET_Z);
+        MaidSpellClientCompat.renderHaloLayers(this.haloModel, poseStack, buffer, player, partialTick, styleIndex);
         poseStack.popPose();
     }
 }

@@ -264,6 +264,16 @@ public final class DiaryPresetComposer {
     ) {
         List<Component> candidates = new ArrayList<>();
 
+        if (log.wishFulfilledCount > 0) {
+            if (selfContract) {
+                candidates.add(Component.translatable("diary.companion_contract.inter.wish_fulfilled_self.1"));
+            } else {
+                candidates.add(Component.translatable("diary.companion_contract.inter.wish_fulfilled." + (1 + rng.nextInt(3))));
+            }
+        } else if (log.wishExpiredCount > 0) {
+            candidates.add(Component.translatable("diary.companion_contract.inter.wish_expired." + (1 + rng.nextInt(2))));
+        }
+
         if (!selfContract && !log.masterFedFood.isEmpty()) {
             Component food = PlayerMaidDiarySavedData.decodeComponent(log.masterFedFood);
             candidates.add(Component.translatable("diary.companion_contract.inter.master_fed." + (1 + rng.nextInt(3)), masterName, food));
@@ -416,6 +426,12 @@ public final class DiaryPresetComposer {
         }
         if (log.favorabilityLevelUpTo > 0) {
             bullets.add(Component.translatable("gui.companion_contract.diary.draft.fav_up", log.favorabilityLevelUpTo));
+        }
+        if (log.wishFulfilledCount > 0) {
+            bullets.add(Component.translatable("gui.companion_contract.diary.draft.wish_fulfilled", log.wishFulfilledCount));
+        }
+        if (log.wishExpiredCount > 0) {
+            bullets.add(Component.translatable("gui.companion_contract.diary.draft.wish_expired", log.wishExpiredCount));
         }
         if (log.dreamCatReviveCount > 0) {
             bullets.add(Component.translatable("gui.companion_contract.diary.draft.dream_cat", log.dreamCatReviveCount));

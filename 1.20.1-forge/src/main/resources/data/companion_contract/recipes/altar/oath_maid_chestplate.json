@@ -1,0 +1,33 @@
+{
+    "type":  "touhou_little_maid:altar_crafting",
+    "output":  {
+                   "type":  "minecraft:item",
+                   "nbt":  {
+                               "Item":  {
+                                            "id":  "companion_contract:oath_maid_chestplate",
+                                            "Count":  1
+                                        }
+                           }
+               },
+    "power":  0.5,
+    "ingredients":  [
+                        {
+                            "item":  "minecraft:netherite_chestplate"
+                        },
+                        {
+                            "item":  "minecraft:white_wool"
+                        },
+                        {
+                            "item":  "minecraft:black_wool"
+                        },
+                        {
+                            "item":  "minecraft:string"
+                        },
+                        {
+                            "item":  "minecraft:gold_ingot"
+                        },
+                        {
+                            "item":  "minecraft:cake"
+                        }
+                    ]
+}

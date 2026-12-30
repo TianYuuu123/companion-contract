@@ -20,7 +20,8 @@ public record OpenMaidRosterPayload(
         List<MaidRosterEntry> playerMaids,
         boolean hasSelectedPos,
         BlockPos selectedPos,
-        ResourceLocation selectedDimension
+        ResourceLocation selectedDimension,
+        boolean serverTtsReady
 ) implements CustomPacketPayload {
 
     public static final Type<OpenMaidRosterPayload> TYPE =
@@ -37,6 +38,8 @@ public record OpenMaidRosterPayload(
             OpenMaidRosterPayload::selectedPos,
             ResourceLocation.STREAM_CODEC,
             OpenMaidRosterPayload::selectedDimension,
+            ByteBufCodecs.BOOL,
+            OpenMaidRosterPayload::serverTtsReady,
             OpenMaidRosterPayload::new
     );
 

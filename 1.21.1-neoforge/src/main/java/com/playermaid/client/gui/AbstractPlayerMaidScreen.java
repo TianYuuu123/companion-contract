@@ -1,11 +1,13 @@
 package com.playermaid.client.gui;
 
 import com.playermaid.attachment.MaidRelationData;
+import com.playermaid.client.sound.PlayerMaidVoiceClient;
 import com.playermaid.favorability.FavorabilityManager;
 import com.playermaid.menu.AbstractPlayerMaidMenu;
 import com.playermaid.menu.PlayerMaidBaubleMenu;
 import com.playermaid.network.SetMaidTaskPayload;
 import com.playermaid.network.SwitchMaidTabPayload;
+import com.playermaid.network.UpdateMaidVoicePayload;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.task.PlayerMaidTask;
 import net.minecraft.ChatFormatting;
@@ -25,6 +27,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Shared Touhou Little Maid native-style container screen providing:
@@ -51,6 +54,12 @@ public abstract class AbstractPlayerMaidScreen<T extends AbstractPlayerMaidMenu>
     protected static final int TAB_Y = 5;
     protected static final int TAB_WIDTH = 24;
     protected static final int TAB_HEIGHT = 25;
+
+    // Top-right voice toggle / pack switcher button bounds relative to (leftPos, topPos)
+    private static final int VOICE_BTN_X = 148;
+    private static final int VOICE_BTN_Y = 7;
+    private static final int VOICE_BTN_W = 58;
+    private static final int VOICE_BTN_H = 18;
 
     // Left info bar positions relative to (leftPos, topPos)
     private static final int INFO_LEFT = 7;
@@ -137,8 +146,11 @@ public abstract class AbstractPlayerMaidScreen<T extends AbstractPlayerMaidMenu>
         // 1. Main Touhou Little Maid background frame
         guiGraphics.blit(BG, x, y, 0, 0, this.imageWidth, this.imageHeight);
 
-        // 2. Top dual tabs
+        // 2. Top dual tabs & optional voice button
         drawTopTabs(guiGraphics, x, y);
+        if (canChangeTask()) {
+            drawVoiceButtonBg(guiGraphics, x, y, mouseX, mouseY);
+        }
 
         // 3. Subclass-specific right upper panel
         renderRightPanelBg(guiGraphics, x, y);
@@ -185,6 +197,20 @@ public abstract class AbstractPlayerMaidScreen<T extends AbstractPlayerMaidMenu>
             guiGraphics.blit(SIDE, x + TAB_BAUBLES_X, y + TAB_Y + 1, 132, 0, TAB_WIDTH, 22);
             guiGraphics.blit(SIDE, x + TAB_BAUBLES_X + 4, y + TAB_Y + 5, 157, 47, 16, 16);
         }
+    }
+
+    private void drawVoiceButtonBg(GuiGraphics guiGraphics, int x, int y, int mouseX, int mouseY) {
+        int bx = x + VOICE_BTN_X;
+        int by = y + VOICE_BTN_Y;
+        boolean hovered = mouseX >= bx && mouseX < bx + VOICE_BTN_W
+                && mouseY >= by && mouseY < by + VOICE_BTN_H;
+        boolean voiceOn = this.menu.isMaidVoiceEnabled();
+        int border = voiceOn ? 0xFF3E2620 : 0xFF4A4A4A;
+        int fill = voiceOn
+                ? (hovered ? 0xFF8C7B60 : 0xFF6B5D47)
+                : (hovered ? 0xFF6A6A6A : 0xFF525252);
+        guiGraphics.fill(bx, by, bx + VOICE_BTN_W, by + VOICE_BTN_H, border);
+        guiGraphics.fill(bx + 1, by + 1, bx + VOICE_BTN_W - 1, by + VOICE_BTN_H - 1, fill);
     }
 
     private void drawLeftInfoGraphics(GuiGraphics guiGraphics, int x, int y, int mouseX, int mouseY) {
@@ -289,6 +315,17 @@ public abstract class AbstractPlayerMaidScreen<T extends AbstractPlayerMaidMenu>
         int textColor = canChangeTask() ? 0xFFF5ECD7 : 0xFF333333;
         guiGraphics.drawString(this.font, clippedTask, this.leftPos + TASK_BTN_X + 20, this.topPos + TASK_BTN_Y + 7, textColor, false);
 
+        if (canChangeTask()) {
+            boolean voiceOn = this.menu.isMaidVoiceEnabled();
+            Component voiceLabel = Component.translatable(
+                    voiceOn ? "gui.companion_contract.voice.btn_on" : "gui.companion_contract.voice.btn_off"
+            );
+            String clippedVoice = clipText(voiceLabel.getString(), VOICE_BTN_W - 6);
+            int vx = this.leftPos + VOICE_BTN_X + (VOICE_BTN_W - this.font.width(clippedVoice)) / 2;
+            int vy = this.topPos + VOICE_BTN_Y + 5;
+            guiGraphics.drawString(this.font, clippedVoice, vx, vy, voiceOn ? 0xFFF5ECD7 : 0xFFCCCCCC, false);
+        }
+
         if (!taskListOpen || !canChangeTask()) {
             return;
         }
@@ -362,9 +399,31 @@ public abstract class AbstractPlayerMaidScreen<T extends AbstractPlayerMaidMenu>
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        int relX = (int) (mouseX - this.leftPos);
+        int relY = (int) (mouseY - this.topPos);
+
+        // Voice toggle (left-click) / sound pack cycle + preview (right-click)
+        if ((button == 0 || button == 1)
+                && canChangeTask()
+                && relX >= VOICE_BTN_X && relX < VOICE_BTN_X + VOICE_BTN_W
+                && relY >= VOICE_BTN_Y && relY < VOICE_BTN_Y + VOICE_BTN_H) {
+            UUID maidUuid = this.menu.getMaidUuid();
+            if (maidUuid != null) {
+                playClickSound();
+                boolean curEnabled = this.menu.isMaidVoiceEnabled();
+                String curPack = this.menu.getMaidSoundPackId();
+                if (button == 0) {
+                    PacketDistributor.sendToServer(new UpdateMaidVoicePayload(maidUuid, !curEnabled, curPack));
+                } else {
+                    String nextPack = PlayerMaidVoiceClient.cycleNextSoundPackId(curPack);
+                    PacketDistributor.sendToServer(new UpdateMaidVoicePayload(maidUuid, curEnabled, nextPack));
+                    PlayerMaidVoiceClient.previewSoundPack(nextPack);
+                }
+            }
+            return true;
+        }
+
         if (button == 0) {
-            int relX = (int) (mouseX - this.leftPos);
-            int relY = (int) (mouseY - this.topPos);
 
             // 1. Top tabs
             if (relY >= TAB_Y && relY < TAB_Y + TAB_HEIGHT) {
@@ -498,6 +557,28 @@ public abstract class AbstractPlayerMaidScreen<T extends AbstractPlayerMaidMenu>
                 guiGraphics.renderTooltip(this.font, Component.translatable("gui.companion_contract.tab.baubles"), mouseX, mouseY);
                 return;
             }
+        }
+
+        // Top voice toggle / sound pack button tooltip
+        if (canChangeTask()
+                && relX >= VOICE_BTN_X && relX < VOICE_BTN_X + VOICE_BTN_W
+                && relY >= VOICE_BTN_Y && relY < VOICE_BTN_Y + VOICE_BTN_H) {
+            String packId = this.menu.getMaidSoundPackId();
+            boolean ttsReady = this.menu.isServerTtsReady();
+            List<Component> tips = List.of(
+                    Component.translatable(
+                            "gui.companion_contract.voice.tooltip_pack",
+                            PlayerMaidVoiceClient.getSoundPackDisplayName(packId)
+                    ).withStyle(ChatFormatting.GOLD),
+                    Component.translatable(ttsReady
+                            ? "gui.companion_contract.voice.tooltip_tts_ready"
+                            : "gui.companion_contract.voice.tooltip_tts_fallback")
+                            .withStyle(ttsReady ? ChatFormatting.GREEN : ChatFormatting.GRAY),
+                    Component.translatable("gui.companion_contract.voice.tooltip_hint")
+                            .withStyle(ChatFormatting.AQUA)
+            );
+            guiGraphics.renderComponentTooltip(this.font, tips, mouseX, mouseY);
+            return;
         }
 
         // Task switch button tooltip

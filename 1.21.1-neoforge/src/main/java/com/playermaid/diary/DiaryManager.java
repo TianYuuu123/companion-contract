@@ -415,6 +415,23 @@ public final class DiaryManager {
         }
     }
 
+    public static void onWishFulfilled(ServerPlayer maid, String wishContent, boolean selfContract) {
+        DailyActivityLog log = activeLog(maid, true);
+        if (log != null) {
+            log.wishFulfilledCount++;
+            if (wishContent != null && !wishContent.isBlank()) {
+                log.lastFulfilledWish = wishContent.trim();
+            }
+        }
+    }
+
+    public static void onWishExpired(ServerPlayer maid, String wishContent, boolean selfContract) {
+        DailyActivityLog log = activeLog(maid, true);
+        if (log != null) {
+            log.wishExpiredCount++;
+        }
+    }
+
     public static void onMaidDeath(ServerPlayer maid, DamageSource source) {
         DailyActivityLog log = activeLog(maid, true);
         if (log != null) {

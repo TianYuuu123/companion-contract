@@ -27,7 +27,10 @@ public record MaidRelationData(
         ResourceLocation anchorDimension,
         PlayerMaidTask task,
         String chatSuffix,
-        int favorability
+        int favorability,
+        boolean voiceEnabled,
+        String soundPackId,
+        boolean friendlyFireProtected
 ) {
 
     public static final int DEFAULT_RANGE_RADIUS = 32;
@@ -39,6 +42,10 @@ public record MaidRelationData(
     public static final int MAX_CHAT_SUFFIX_LENGTH = 16;
     public static final int MIN_FAVORABILITY = 0;
     public static final int MAX_FAVORABILITY = 384;
+    public static final boolean DEFAULT_VOICE_ENABLED = true;
+    public static final String DEFAULT_SOUND_PACK_ID = "";
+    public static final int MAX_SOUND_PACK_ID_LENGTH = 64;
+    public static final boolean DEFAULT_FRIENDLY_FIRE_PROTECTED = true;
 
     public static final MaidRelationData EMPTY = new MaidRelationData(
             Optional.empty(),
@@ -49,7 +56,10 @@ public record MaidRelationData(
             DEFAULT_ANCHOR_DIMENSION,
             PlayerMaidTask.IDLE,
             DEFAULT_CHAT_SUFFIX,
-            MIN_FAVORABILITY
+            MIN_FAVORABILITY,
+            DEFAULT_VOICE_ENABLED,
+            DEFAULT_SOUND_PACK_ID,
+            DEFAULT_FRIENDLY_FIRE_PROTECTED
     );
 
     public MaidRelationData {
@@ -62,6 +72,7 @@ public record MaidRelationData(
         task = task == null ? PlayerMaidTask.IDLE : task;
         chatSuffix = sanitizeChatSuffix(chatSuffix);
         favorability = clampFavorability(favorability);
+        soundPackId = sanitizeSoundPackId(soundPackId);
     }
 
     public static int clampRadius(int radius) {
@@ -87,6 +98,17 @@ public record MaidRelationData(
         return cleaned;
     }
 
+    public static String sanitizeSoundPackId(@Nullable String raw) {
+        if (raw == null) {
+            return DEFAULT_SOUND_PACK_ID;
+        }
+        String cleaned = raw.replace("\r", "").replace("\n", "").trim();
+        if (cleaned.length() > MAX_SOUND_PACK_ID_LENGTH) {
+            cleaned = cleaned.substring(0, MAX_SOUND_PACK_ID_LENGTH);
+        }
+        return cleaned;
+    }
+
     /**
      * Creates a new relation with default (unrestricted) activity range, IDLE task, default chat suffix, and 0 favorability.
      */
@@ -104,7 +126,10 @@ public record MaidRelationData(
                 DEFAULT_ANCHOR_DIMENSION,
                 PlayerMaidTask.IDLE,
                 DEFAULT_CHAT_SUFFIX,
-                clampFavorability(favorability)
+                clampFavorability(favorability),
+                DEFAULT_VOICE_ENABLED,
+                DEFAULT_SOUND_PACK_ID,
+                DEFAULT_FRIENDLY_FIRE_PROTECTED
         );
     }
 
@@ -118,7 +143,10 @@ public record MaidRelationData(
                 dimension,
                 this.task,
                 this.chatSuffix,
-                this.favorability
+                this.favorability,
+                this.voiceEnabled,
+                this.soundPackId,
+                this.friendlyFireProtected
         );
     }
 
@@ -138,7 +166,10 @@ public record MaidRelationData(
                 dimension,
                 this.task,
                 sanitizeChatSuffix(newChatSuffix),
-                this.favorability
+                this.favorability,
+                this.voiceEnabled,
+                this.soundPackId,
+                this.friendlyFireProtected
         );
     }
 
@@ -152,7 +183,10 @@ public record MaidRelationData(
                 this.anchorDimension,
                 newTask,
                 this.chatSuffix,
-                this.favorability
+                this.favorability,
+                this.voiceEnabled,
+                this.soundPackId,
+                this.friendlyFireProtected
         );
     }
 
@@ -166,7 +200,10 @@ public record MaidRelationData(
                 this.anchorDimension,
                 this.task,
                 sanitizeChatSuffix(newChatSuffix),
-                this.favorability
+                this.favorability,
+                this.voiceEnabled,
+                this.soundPackId,
+                this.friendlyFireProtected
         );
     }
 
@@ -180,7 +217,44 @@ public record MaidRelationData(
                 this.anchorDimension,
                 this.task,
                 this.chatSuffix,
-                clampFavorability(newFavorability)
+                clampFavorability(newFavorability),
+                this.voiceEnabled,
+                this.soundPackId,
+                this.friendlyFireProtected
+        );
+    }
+
+    public MaidRelationData withVoiceSettings(boolean newVoiceEnabled, @Nullable String newSoundPackId) {
+        return new MaidRelationData(
+                this.masterUuid,
+                this.masterName,
+                this.rangeMode,
+                this.rangeRadius,
+                this.anchorPos,
+                this.anchorDimension,
+                this.task,
+                this.chatSuffix,
+                this.favorability,
+                newVoiceEnabled,
+                sanitizeSoundPackId(newSoundPackId),
+                this.friendlyFireProtected
+        );
+    }
+
+    public MaidRelationData withFriendlyFireProtected(boolean newProtected) {
+        return new MaidRelationData(
+                this.masterUuid,
+                this.masterName,
+                this.rangeMode,
+                this.rangeRadius,
+                this.anchorPos,
+                this.anchorDimension,
+                this.task,
+                this.chatSuffix,
+                this.favorability,
+                this.voiceEnabled,
+                this.soundPackId,
+                newProtected
         );
     }
 
@@ -217,6 +291,9 @@ public record MaidRelationData(
         tag.putString("Task", this.task.getSerializedName());
         tag.putString("ChatSuffix", this.chatSuffix);
         tag.putInt("Favorability", this.favorability);
+        tag.putBoolean("VoiceEnabled", this.voiceEnabled);
+        tag.putString("SoundPackId", this.soundPackId);
+        tag.putBoolean("FriendlyFireProtected", this.friendlyFireProtected);
         return tag;
     }
 
@@ -248,8 +325,14 @@ public record MaidRelationData(
         int favorability = tag.contains("Favorability", Tag.TAG_INT)
                 ? clampFavorability(tag.getInt("Favorability"))
                 : MIN_FAVORABILITY;
+        boolean voiceEnabled = !tag.contains("VoiceEnabled") || tag.getBoolean("VoiceEnabled");
+        String soundPackId = tag.contains("SoundPackId", Tag.TAG_STRING)
+                ? sanitizeSoundPackId(tag.getString("SoundPackId"))
+                : DEFAULT_SOUND_PACK_ID;
+        boolean friendlyFireProtected = !tag.contains("FriendlyFireProtected") || tag.getBoolean("FriendlyFireProtected");
         return new MaidRelationData(
-                masterUuid, masterName, rangeMode, rangeRadius, anchorPos, anchorDim, task, chatSuffix, favorability
+                masterUuid, masterName, rangeMode, rangeRadius, anchorPos, anchorDim,
+                task, chatSuffix, favorability, voiceEnabled, soundPackId, friendlyFireProtected
         );
     }
 
@@ -264,6 +347,9 @@ public record MaidRelationData(
         this.task.writeToBuf(buf);
         buf.writeUtf(this.chatSuffix, MAX_CHAT_SUFFIX_LENGTH);
         buf.writeVarInt(this.favorability);
+        buf.writeBoolean(this.voiceEnabled);
+        buf.writeUtf(this.soundPackId, MAX_SOUND_PACK_ID_LENGTH);
+        buf.writeBoolean(this.friendlyFireProtected);
     }
 
     public static MaidRelationData readFromBuf(FriendlyByteBuf buf) {
@@ -276,8 +362,12 @@ public record MaidRelationData(
         PlayerMaidTask task = PlayerMaidTask.readFromBuf(buf);
         String chatSuffix = sanitizeChatSuffix(buf.readUtf(MAX_CHAT_SUFFIX_LENGTH));
         int favorability = clampFavorability(buf.readVarInt());
+        boolean voiceEnabled = buf.readBoolean();
+        String soundPackId = sanitizeSoundPackId(buf.readUtf(MAX_SOUND_PACK_ID_LENGTH));
+        boolean friendlyFireProtected = buf.readBoolean();
         return new MaidRelationData(
-                masterUuid, masterName, rangeMode, rangeRadius, anchorPos, anchorDim, task, chatSuffix, favorability
+                masterUuid, masterName, rangeMode, rangeRadius, anchorPos, anchorDim,
+                task, chatSuffix, favorability, voiceEnabled, soundPackId, friendlyFireProtected
         );
     }
 }

@@ -32,7 +32,11 @@ public record MaidRosterEntry(
         BlockPos anchorPos,
         ResourceLocation anchorDimension,
         String chatSuffix,
-        int favorability
+        int favorability,
+        boolean voiceEnabled,
+        String soundPackId,
+        int pendingWishCount,
+        boolean friendlyFireProtected
 ) {
 
     public static final double DISTANCE_UNKNOWN = -1.0D;
@@ -59,11 +63,16 @@ public record MaidRosterEntry(
             ResourceLocation anchorDimension = ResourceLocation.STREAM_CODEC.decode(buf);
             String chatSuffix = ByteBufCodecs.STRING_UTF8.decode(buf);
             int favorability = ByteBufCodecs.VAR_INT.decode(buf);
+            boolean voiceEnabled = ByteBufCodecs.BOOL.decode(buf);
+            String soundPackId = ByteBufCodecs.STRING_UTF8.decode(buf);
+            int pendingWishCount = ByteBufCodecs.VAR_INT.decode(buf);
+            boolean friendlyFireProtected = ByteBufCodecs.BOOL.decode(buf);
             return new MaidRosterEntry(
                     isPlayerMaid, isSelfContract, maidUuid, maidName, online, canRemoteBackpack,
                     canRelease, directMasterName,
                     health, maxHealth, foodLevel, distance,
-                    rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix, favorability
+                    rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix, favorability,
+                    voiceEnabled, soundPackId, pendingWishCount, friendlyFireProtected
             );
         }
 
@@ -87,6 +96,28 @@ public record MaidRosterEntry(
             ResourceLocation.STREAM_CODEC.encode(buf, entry.anchorDimension());
             ByteBufCodecs.STRING_UTF8.encode(buf, entry.chatSuffix() == null ? "" : entry.chatSuffix());
             ByteBufCodecs.VAR_INT.encode(buf, entry.favorability());
+            ByteBufCodecs.BOOL.encode(buf, entry.voiceEnabled());
+            ByteBufCodecs.STRING_UTF8.encode(buf, entry.soundPackId() == null ? "" : entry.soundPackId());
+            ByteBufCodecs.VAR_INT.encode(buf, entry.pendingWishCount());
+            ByteBufCodecs.BOOL.encode(buf, entry.friendlyFireProtected());
         }
     };
+
+    public MaidRosterEntry withVoiceSettings(boolean newVoiceEnabled, String newSoundPackId) {
+        return new MaidRosterEntry(
+                isPlayerMaid, isSelfContract, maidUuid, maidName, online, canRemoteBackpack,
+                canRelease, directMasterName, health, maxHealth, foodLevel, distance,
+                rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix, favorability,
+                newVoiceEnabled, newSoundPackId == null ? "" : newSoundPackId, pendingWishCount, friendlyFireProtected
+        );
+    }
+
+    public MaidRosterEntry withFriendlyFireProtected(boolean newFriendlyFireProtected) {
+        return new MaidRosterEntry(
+                isPlayerMaid, isSelfContract, maidUuid, maidName, online, canRemoteBackpack,
+                canRelease, directMasterName, health, maxHealth, foodLevel, distance,
+                rangeMode, rangeRadius, anchorPos, anchorDimension, chatSuffix, favorability,
+                voiceEnabled, soundPackId, pendingWishCount, newFriendlyFireProtected
+        );
+    }
 }

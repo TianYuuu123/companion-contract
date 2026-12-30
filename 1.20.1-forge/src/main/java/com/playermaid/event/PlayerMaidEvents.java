@@ -3,6 +3,7 @@ package com.playermaid.event;
 import com.github.tartaricacid.touhoulittlemaid.block.BlockMaidBed;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityBroom;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
+import com.playermaid.armor.CompanionArmorHandler;
 import com.playermaid.bauble.PlayerMaidBaubleHandler;
 import com.playermaid.capability.MaidRelationData;
 import com.playermaid.compat.maidspell.MaidSpellCompat;
@@ -19,6 +20,8 @@ import com.playermaid.network.SyncMasterStatusPacket;
 import com.playermaid.relation.MaidRelationManager;
 import com.playermaid.relation.SelfContractRitualManager;
 import com.playermaid.task.PlayerMaidTaskExecutor;
+import com.playermaid.voice.PlayerMaidVoiceManager;
+import com.playermaid.wish.WishManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -526,6 +529,7 @@ public final class PlayerMaidEvents {
         }
         if (tickCount % 20 == 0) {
             MaidRelationManager.enforceActivityRanges(server);
+            WishManager.tick(server);
         }
     }
 
@@ -678,6 +682,7 @@ public final class PlayerMaidEvents {
         if (event.getEntity() instanceof ServerPlayer serverPlayer) {
             MaidRelationManager.syncIndexOnLogin(serverPlayer);
             DiaryManager.seedRareSnapshotOnLogin(serverPlayer);
+            WishManager.onPlayerLogin(serverPlayer);
         }
     }
 
@@ -690,6 +695,8 @@ public final class PlayerMaidEvents {
         SendMaidEmojiPacket.clearForPlayer(event.getEntity().getUUID());
         FavorabilityManager.clearForPlayer(event.getEntity().getUUID());
         DiaryManager.clearForPlayer(event.getEntity().getUUID());
+        PlayerMaidVoiceManager.clearForPlayer(event.getEntity().getUUID());
+        CompanionArmorHandler.clearForPlayer(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
@@ -733,6 +740,8 @@ public final class PlayerMaidEvents {
         SendMaidEmojiPacket.clearAll();
         FavorabilityManager.clearRuntimeState();
         DiaryManager.clearAll();
+        PlayerMaidVoiceManager.clearAll();
+        CompanionArmorHandler.clearAll();
         RECENT_DEATHS.clear();
     }
 }
